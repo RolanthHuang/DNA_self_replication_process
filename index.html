@@ -1,0 +1,2497 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DNA 自我複製全原子 3D 模擬器</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+    <!-- Three.js Importmap (unpkg three@0.164.1) -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+        }
+    }
+    </script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: radial-gradient(circle at 50% 44%, #0b172b 0%, #050a14 68%, #020409 100%);
+            color: #e2e8f0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            transition: background 0.45s ease;
+        }
+        body.goodsell-bg {
+            background: radial-gradient(circle at 50% 45%, #192538 0%, #101827 72%, #090e18 100%);
+        }
+        .font-mono-sci { font-family: 'JetBrains Mono', monospace; }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+        }
+
+        /* 玻璃擬態科研面板 */
+        .glass-panel {
+            background: rgba(7, 13, 26, 0.74);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+        .custom-scroll::-webkit-scrollbar { width: 4px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.45);
+            border-radius: 9999px;
+        }
+
+        /* 自訂科研滑桿 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(51, 65, 85, 0.78);
+            height: 5px;
+            border-radius: 9999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            border: 2px solid #050a14;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+            transition: transform 0.14s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.22); }
+
+        #scrubber::-webkit-slider-thumb {
+            width: 16px;
+            height: 16px;
+            background: #2dd4bf;
+            box-shadow: 0 0 12px rgba(45, 212, 191, 0.9);
+        }
+
+        .panel-collapsed-left {
+            transform: translateX(calc(-100% - 1.5rem));
+            opacity: 0;
+            pointer-events: none;
+        }
+        .panel-collapsed-right {
+            transform: translateX(calc(100% + 1.5rem));
+            opacity: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D WebGL2 畫布容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- 頂部浮動列：標題、即時階段徽章、鏡頭預設與面板開關 -->
+    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- 左側標題與階段徽章 -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5 pointer-events-auto">
+            <button id="btn-toggle-left" title="切換遙測與序列圖" class="text-slate-300 hover:text-cyan-300 transition p-1 rounded-lg hover:bg-slate-800/70">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h16"/></svg>
+            </button>
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-teal-400 shadow-[0_0_10px_#2dd4bf] animate-pulse"></span>
+                <h1 class="text-xs sm:text-sm font-bold tracking-wide text-slate-100">DNA 自我複製全原子 3D 模擬器</h1>
+            </div>
+            <span id="phase-badge" class="hidden sm:inline-flex items-center text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/40">
+                解旋與雙向同步合成
+            </span>
+        </div>
+
+        <!-- 中央鏡頭預設切換列 -->
+        <div class="glass-panel rounded-2xl p-1 flex items-center gap-1 pointer-events-auto">
+            <button data-cam="overview" class="cam-btn active px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 transition">全景視角</button>
+            <button data-cam="fork" class="cam-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:bg-slate-800/70 border border-transparent transition">解旋叉微距</button>
+            <button data-cam="leading" class="cam-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:bg-slate-800/70 border border-transparent transition">前導鏈活性位點</button>
+            <button data-cam="lagging" class="cam-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:bg-slate-800/70 border border-transparent transition">滯後鏈岡崎片段</button>
+        </div>
+
+        <!-- 右側控制面板開關 -->
+        <div class="pointer-events-auto flex items-center gap-1.5">
+            <button id="btn-toggle-right" class="glass-panel hover:bg-slate-800/85 text-cyan-300 text-xs font-semibold px-3 py-2 rounded-2xl transition flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+                <span class="hidden sm:inline">視覺與物理</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 左側可收合面板：即時遙測、岡崎片段狀態、28-bp 雙鏈序列圖與點擊檢視器 -->
+    <aside id="left-panel" class="fixed top-16 left-3 bottom-24 z-10 w-[276px] sm:w-[300px] flex flex-col gap-2.5 pointer-events-none transition-all duration-300">
+        <div class="glass-panel rounded-2xl p-3.5 pointer-events-auto overflow-y-auto custom-scroll flex-1">
+            <!-- 效能與架構讀數 -->
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">即時引擎遙測 (Telemetry)</span>
+                <span id="hud-fps" class="font-mono-sci text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">60 FPS</span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 mb-3">
+                <div class="bg-slate-900/75 rounded-xl px-2.5 py-1.5 border border-slate-700/50">
+                    <div class="text-[9px] text-slate-400">活躍全原子數</div>
+                    <div id="hud-atoms" class="font-mono-sci text-xs font-bold text-sky-300 mt-0.5">2,850</div>
+                </div>
+                <div class="bg-slate-900/75 rounded-xl px-2.5 py-1.5 border border-slate-700/50">
+                    <div class="text-[9px] text-slate-400">渲染架構</div>
+                    <div class="font-mono-sci text-[11px] font-bold text-cyan-300 mt-0.5">2 Impostor Calls</div>
+                </div>
+            </div>
+
+            <!-- 複製進度與氫鍵統計 -->
+            <div class="space-y-2 mb-3 pb-3 border-b border-slate-700/50">
+                <div>
+                    <div class="flex justify-between text-[10.5px] mb-1">
+                        <span class="text-slate-300">已解旋鹼基對</span>
+                        <span id="hud-unwound" class="font-mono-sci font-semibold text-cyan-300">0 / 28 bp</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="bar-unwound" class="h-full bg-gradient-to-r from-cyan-400 to-sky-400" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-[10.5px] mb-1">
+                        <span class="text-slate-300">前導鏈 (5'→3' 連續)</span>
+                        <span id="hud-leading" class="font-mono-sci font-semibold text-emerald-300">0 / 28 nt</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="bar-leading" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5 pt-1">
+                    <div class="bg-slate-900/70 rounded-lg px-2 py-1 border border-slate-700/40 flex justify-between items-center text-[10px]">
+                        <span class="text-rose-300">斷裂舊氫鍵</span>
+                        <span id="hud-hbroken" class="font-mono-sci font-bold text-rose-300">0</span>
+                    </div>
+                    <div class="bg-slate-900/70 rounded-lg px-2 py-1 border border-slate-700/40 flex justify-between items-center text-[10px]">
+                        <span class="text-emerald-300">新建氫鍵</span>
+                        <span id="hud-hformed" class="font-mono-sci font-bold text-emerald-300">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 滯後鏈 4 段岡崎片段狀態 -->
+            <div class="mb-3 pb-3 border-b border-slate-700/50">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">滯後鏈岡崎片段 (5'→3' 逆向)</div>
+                <div class="grid grid-cols-2 gap-1.5" id="okazaki-pills">
+                    <div id="ok-0" class="rounded-lg px-2 py-1.5 bg-slate-900/70 border border-slate-700/50 flex items-center justify-between text-[10px]">
+                        <span class="text-slate-300 font-medium">片段 1 (7→1)</span>
+                        <span class="status font-mono-sci text-slate-400">等待中</span>
+                    </div>
+                    <div id="ok-1" class="rounded-lg px-2 py-1.5 bg-slate-900/70 border border-slate-700/50 flex items-center justify-between text-[10px]">
+                        <span class="text-slate-300 font-medium">片段 2 (14→8)</span>
+                        <span class="status font-mono-sci text-slate-400">等待中</span>
+                    </div>
+                    <div id="ok-2" class="rounded-lg px-2 py-1.5 bg-slate-900/70 border border-slate-700/50 flex items-center justify-between text-[10px]">
+                        <span class="text-slate-300 font-medium">片段 3 (21→15)</span>
+                        <span class="status font-mono-sci text-slate-400">等待中</span>
+                    </div>
+                    <div id="ok-3" class="rounded-lg px-2 py-1.5 bg-slate-900/70 border border-slate-700/50 flex items-center justify-between text-[10px]">
+                        <span class="text-slate-300 font-medium">片段 4 (28→22)</span>
+                        <span class="status font-mono-sci text-slate-400">等待中</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 即時 28-bp 雙鏈序列拓樸圖 -->
+            <div>
+                <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
+                    <span class="font-semibold">即時 28-bp 雙鏈序列圖</span>
+                    <span class="font-mono-sci text-[9px] text-teal-300">▼ 解旋叉</span>
+                </div>
+                <canvas id="seq-canvas" width="264" height="72" class="w-full h-[72px] rounded-xl bg-slate-950/80 border border-slate-700/50 block"></canvas>
+                <div class="flex items-center justify-between text-[9px] text-slate-400 mt-1.5 px-0.5">
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>親代模板</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>前導新鏈</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-amber-400"></span>滯後岡崎</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-rose-400"></span>缺口</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 點擊檢視器卡片 (Click-to-Inspect) -->
+        <div id="inspector-card" class="glass-panel rounded-2xl p-3 pointer-events-auto hidden border-cyan-400/55">
+            <div class="flex items-center justify-between mb-1.5">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+                    <span id="insp-title" class="text-xs font-bold text-slate-100">核苷酸 G #1</span>
+                </div>
+                <button id="btn-close-insp" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5 rounded hover:bg-slate-700/60">✕</button>
+            </div>
+            <div class="space-y-1 text-[10.5px]">
+                <div class="flex justify-between bg-slate-900/75 px-2 py-1 rounded-lg border border-slate-700/40">
+                    <span class="text-slate-400">鏈別角色</span>
+                    <span id="insp-role" class="font-semibold text-teal-300">親代模板 A</span>
+                </div>
+                <div class="flex justify-between bg-slate-900/75 px-2 py-1 rounded-lg border border-slate-700/40">
+                    <span class="text-slate-400">點選原子 / 鹼基</span>
+                    <span id="insp-atom" class="font-mono-sci text-sky-300">N9 · 鳥嘌呤 (G)</span>
+                </div>
+                <div class="flex justify-between bg-slate-900/75 px-2 py-1 rounded-lg border border-slate-700/40">
+                    <span class="text-slate-400">氫鍵配對狀態</span>
+                    <span id="insp-hbond" class="font-medium text-emerald-300">已配對 (3 氫鍵)</span>
+                </div>
+                <div class="bg-slate-900/75 px-2 py-1 rounded-lg border border-slate-700/40">
+                    <div class="text-[9.5px] text-slate-400">3D 座標 (Å)</div>
+                    <div id="insp-pos" class="font-mono-sci text-cyan-300">[0.00, 0.00, 0.00]</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 右側可收合面板：視覺風格與物理控制 -->
+    <aside id="right-panel" class="fixed top-16 right-3 bottom-24 z-10 w-68 sm:w-72 glass-panel rounded-2xl p-4 overflow-y-auto custom-scroll transition-all duration-300 space-y-4">
+        <!-- 著色方案 -->
+        <section class="pb-3.5 border-b border-slate-700/60">
+            <div class="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 mb-2">著色方案 (Color Scheme)</div>
+            <div class="flex flex-col gap-1.5">
+                <button data-color="semiconservative" class="color-btn active text-left px-3 py-1.5 rounded-xl bg-teal-500/20 border-teal-400/60 text-teal-200 border text-[11px] font-semibold transition">
+                    🧬 半保留複製 (親代 / 前導 / 滯後)
+                </button>
+                <button data-color="cpk" class="color-btn text-left px-3 py-1.5 rounded-xl bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[11px] font-medium transition">
+                    ⚛️ 標準元素色 (CPK: C/N/O/P)
+                </button>
+                <button data-color="base" class="color-btn text-left px-3 py-1.5 rounded-xl bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[11px] font-medium transition">
+                    🎨 鹼基編碼 (A / T / G / C)
+                </button>
+            </div>
+        </section>
+
+        <!-- 視覺風格與分子表示法 -->
+        <section class="pb-3.5 border-b border-slate-700/60 space-y-2.5">
+            <div class="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">渲染風格與表示法</div>
+            <div class="grid grid-cols-2 gap-1.5">
+                <button data-style="photoreal" class="style-btn active bg-sky-500/25 border-sky-400/60 text-sky-200 border text-[11px] font-semibold py-1.5 rounded-xl transition">🎬 微距寫實</button>
+                <button data-style="goodsell" class="style-btn bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[11px] font-semibold py-1.5 rounded-xl transition">✒️ Goodsell</button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+                <button data-rep="ballstick" class="rep-btn active bg-cyan-500/20 border-cyan-400/60 text-cyan-200 border text-[10.5px] font-medium py-1.5 rounded-lg transition">精緻球棍</button>
+                <button data-rep="vdw" class="rep-btn bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[10.5px] font-medium py-1.5 rounded-lg transition">凡德瓦填充</button>
+                <button data-rep="licorice" class="rep-btn bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[10.5px] font-medium py-1.5 rounded-lg transition">鍵棒模式</button>
+            </div>
+        </section>
+
+        <!-- 物理與光學拉桿 -->
+        <section class="space-y-3">
+            <div class="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">光學與物理參數</div>
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">解析式縫隙 AO 強度</span>
+                    <span id="val-ao" class="font-mono-sci text-emerald-300">1.05</span>
+                </div>
+                <input id="slider-ao" type="range" min="0" max="1.6" step="0.05" value="1.05" class="w-full">
+            </div>
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">酶外殼透明度</span>
+                    <span id="val-enzyme-op" class="font-mono-sci text-cyan-300">45%</span>
+                </div>
+                <input id="slider-enzyme-op" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full">
+            </div>
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">熱擾動呼吸幅度</span>
+                    <span id="val-thermal" class="font-mono-sci text-amber-300">1.0×</span>
+                </div>
+                <input id="slider-thermal" type="range" min="0" max="2.5" step="0.1" value="1.0" class="w-full">
+            </div>
+            <div>
+                <div class="flex justify-between text-xs mb-1">
+                    <span class="text-slate-300">游離 dNTP 濃度</span>
+                    <span id="val-dntp" class="font-mono-sci text-violet-300">20 分子</span>
+                </div>
+                <input id="slider-dntp" type="range" min="4" max="20" step="1" value="20" class="w-full">
+            </div>
+        </section>
+
+        <div class="pt-3 border-t border-slate-700/50 text-[10px] text-slate-400 leading-relaxed">
+            💡 點擊 3D 場景中任一原子可檢視其鏈別、鹼基與氫鍵狀態；拖曳底部時間軸可任意前後檢視複製叉與岡崎片段動態。
+        </div>
+    </aside>
+
+    <!-- 底部時間軸與播放控制列 -->
+    <footer class="fixed bottom-3 left-3 right-3 z-20 flex justify-center pointer-events-none">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 w-full max-w-4xl pointer-events-auto flex flex-col gap-2">
+            <!-- 上排：時間軸與岡崎片段刻度 -->
+            <div class="flex items-center gap-3">
+                <span class="text-[11px] font-semibold text-slate-300 shrink-0">複製進度</span>
+                <div class="relative flex-1 flex items-center">
+                    <input id="scrubber" type="range" min="0" max="100" step="0.05" value="22" class="w-full relative z-10">
+                    <!-- 岡崎片段 1-4 刻度標記 -->
+                    <div class="absolute inset-x-1 top-3 flex justify-between pointer-events-none text-[8.5px] font-mono-sci text-amber-300/75">
+                        <span style="margin-left: 24%">| 岡崎1</span>
+                        <span>| 岡崎2</span>
+                        <span>| 岡崎3</span>
+                        <span style="margin-right: 4%">| 岡崎4</span>
+                    </div>
+                </div>
+                <span id="scrubber-pct" class="font-mono-sci text-xs font-bold text-teal-300 w-12 text-right shrink-0">22.0%</span>
+            </div>
+
+            <!-- 下排：播放控制 + 快捷切換膠囊 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div class="flex items-center gap-1.5">
+                    <button id="btn-play" class="px-3.5 py-1.5 rounded-xl bg-teal-500/25 hover:bg-teal-500/35 border border-teal-400/55 text-teal-200 text-xs font-bold transition flex items-center gap-1.5">
+                        <span>⏸ 暫停</span>
+                    </button>
+                    <button id="btn-reset" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-600/50 text-slate-200 text-xs font-medium transition">
+                        ↺ 重置
+                    </button>
+                    <div class="flex items-center bg-slate-900/80 rounded-xl p-0.5 border border-slate-700/50 ml-1">
+                        <button data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-[10.5px] font-mono-sci text-slate-400 hover:text-white transition">0.5×</button>
+                        <button data-speed="1" class="speed-btn active px-2 py-1 rounded-lg text-[10.5px] font-mono-sci bg-sky-500/25 text-sky-200 transition">1×</button>
+                        <button data-speed="2" class="speed-btn px-2 py-1 rounded-lg text-[10.5px] font-mono-sci text-slate-400 hover:text-white transition">2×</button>
+                    </div>
+                </div>
+
+                <!-- 快捷圖層開關膠囊 -->
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button id="pill-enzymes" class="pill-btn active px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 transition">
+                        酶複合體外殼
+                    </button>
+                    <button id="pill-guides" class="pill-btn active px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 transition">
+                        dNTP 導引軌跡
+                    </button>
+                    <button id="pill-bloom" class="pill-btn active px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-violet-500/20 text-violet-200 border border-violet-400/50 transition">
+                        微距輝光 (Bloom)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- 核心引擎程式 (ES Module + WebGL2 GLSL ES 3.00) -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+        /**
+         * ============================================================================
+         * 1. 28-bp 親代序列與全原子化學環幾何模板 (Ångströms)
+         * ============================================================================
+         */
+        const SEQ_TEMPLATE_A = 'GCTAGCATCGATGCTAGCTAGCATCGAT'; // 28 bp (3' bottom -> 5' top)
+        const COMP = { A: 'T', T: 'A', G: 'C', C: 'G' };
+        const BASE_ZH = { A: '腺嘌呤 (A)', T: '胸腺嘧啶 (T)', G: '鳥嘌呤 (G)', C: '胞嘧啶 (C)' };
+        const NUM_BP = SEQ_TEMPLATE_A.length; // 28
+        const FREE_DNTP_COUNT = 20;
+        const MAX_PPI_COUNT = 10;
+
+        // 岡崎片段定義：每段 7 bp，5'→3' 逆向（由上往下）合成
+        const OKAZAKI_FRAGS = [
+            { id: 0, startBP: 6,  endBP: 0,  triggerFork: 8.2,  durationFork: 5.8 },
+            { id: 1, startBP: 13, endBP: 7,  triggerFork: 15.0, durationFork: 5.8 },
+            { id: 2, startBP: 20, endBP: 14, triggerFork: 21.8, durationFork: 5.8 },
+            { id: 3, startBP: 27, endBP: 21, triggerFork: 28.0, durationFork: 3.0 }
+        ];
+        // 3 個骨架缺口 (Nick) 位於片段交界：6-7, 13-14, 20-21
+        const NICKS = [
+            { idx: 0, lowerBP: 6,  upperBP: 7,  sealStartFork: 21.2, sealEndFork: 22.8 },
+            { idx: 1, lowerBP: 13, upperBP: 14, sealStartFork: 28.0, sealEndFork: 29.4 },
+            { idx: 2, lowerBP: 20, upperBP: 21, sealStartFork: 30.8, sealEndFork: 32.0 }
+        ];
+
+        // CPK 元素視覺常數
+        const ELEMENTS = {
+            C: { r: 1.70, col: [0.64, 0.70, 0.78] },
+            N: { r: 1.55, col: [0.22, 0.56, 0.98] },
+            O: { r: 1.52, col: [0.95, 0.26, 0.36] },
+            P: { r: 1.84, col: [1.00, 0.68, 0.16] }
+        };
+        const BASE_COLORS_RGB = {
+            A: [0.16, 0.82, 0.52],
+            T: [0.98, 0.62, 0.16],
+            G: [0.24, 0.56, 0.98],
+            C: [0.96, 0.28, 0.48]
+        };
+
+        /**
+         * 建立標準核苷酸局部全原子模板 (含磷酸四面體、去氧核糖五元環、嘌呤雙環/嘧啶六環)
+         * 若 withPPi = true，額外掛載高能焦磷酸尾端 (Pβ, Pγ + 5 O)
+         */
+        function buildNucleotideTemplate(baseType, withPPi = false) {
+            const atoms = [
+                { name: 'P',   el: 'P', p: [-9.10, -1.28, -1.75] }, // 0
+                { name: 'OP1', el: 'O', p: [-10.48, -1.42, -2.06] }, // 1
+                { name: 'OP2', el: 'O', p: [-8.68, -2.40, -2.52] }, // 2
+                { name: 'O5\'',el: 'O', p: [-8.52, -0.42, -0.50] }, // 3
+                { name: 'C5\'',el: 'C', p: [-8.02,  0.16,  0.66] }, // 4
+                { name: 'C4\'',el: 'C', p: [-7.40,  0.65,  1.86] }, // 5
+                { name: 'O4\'',el: 'O', p: [-6.30, -0.14,  1.54] }, // 6
+                { name: 'C1\'',el: 'C', p: [-5.34,  0.05,  2.50] }, // 7
+                { name: 'C2\'',el: 'C', p: [-5.94,  1.04,  3.42] }, // 8
+                { name: 'C3\'',el: 'C', p: [-7.34,  1.34,  3.12] }, // 9
+                { name: 'O3\'',el: 'O', p: [-8.48,  1.54,  2.26] }  // 10
+            ];
+            const bonds = [
+                [0, 1], [0, 2], [0, 3], [3, 4], [4, 5],
+                [5, 6], [6, 7], [7, 8], [8, 9], [9, 5], [9, 10]
+            ];
+
+            let hSites = [];
+            const b = atoms.length; // 11
+            if (baseType === 'A' || baseType === 'G') {
+                atoms.push(
+                    { name: 'N9', el: 'N', p: [-4.40, 0.0,  1.40] },
+                    { name: 'C8', el: 'C', p: [-4.84, 0.0,  0.12] },
+                    { name: 'N7', el: 'N', p: [-3.88, 0.0, -0.80] },
+                    { name: 'C5', el: 'C', p: [-2.78, 0.0, -0.02] },
+                    { name: 'C4', el: 'C', p: [-3.08, 0.0,  1.33] },
+                    { name: 'C6', el: 'C', p: [-1.45, 0.0, -0.45] },
+                    { name: 'N1', el: 'N', p: [-0.58, 0.0,  0.58] },
+                    { name: 'C2', el: 'C', p: [-0.98, 0.0,  1.88] },
+                    { name: 'N3', el: 'N', p: [-2.22, 0.0,  2.26] }
+                );
+                bonds.push(
+                    [7, b + 0],
+                    [b + 0, b + 1], [b + 1, b + 2], [b + 2, b + 3], [b + 3, b + 4], [b + 4, b + 0],
+                    [b + 3, b + 5], [b + 5, b + 6], [b + 6, b + 7], [b + 7, b + 8], [b + 8, b + 4]
+                );
+                if (baseType === 'A') {
+                    atoms.push({ name: 'N6', el: 'N', p: [-1.05, 0.0, -1.70] });
+                    bonds.push([b + 5, b + 9]);
+                    hSites = [b + 9, b + 6];
+                } else {
+                    atoms.push(
+                        { name: 'O6', el: 'O', p: [-1.05, 0.0, -1.66] },
+                        { name: 'N2', el: 'N', p: [-0.16, 0.0,  2.90] }
+                    );
+                    bonds.push([b + 5, b + 9], [b + 7, b + 10]);
+                    hSites = [b + 9, b + 6, b + 10];
+                }
+            } else {
+                atoms.push(
+                    { name: 'N1', el: 'N', p: [-4.42, 0.0,  1.38] },
+                    { name: 'C2', el: 'C', p: [-3.08, 0.0,  1.65] },
+                    { name: 'O2', el: 'O', p: [-2.65, 0.0,  2.84] },
+                    { name: 'N3', el: 'N', p: [-2.25, 0.0,  0.58] },
+                    { name: 'C4', el: 'C', p: [-2.72, 0.0, -0.70] },
+                    { name: 'C5', el: 'C', p: [-4.08, 0.0, -0.95] },
+                    { name: 'C6', el: 'C', p: [-4.90, 0.0,  0.12] }
+                );
+                bonds.push(
+                    [7, b + 0],
+                    [b + 0, b + 1], [b + 1, b + 2], [b + 1, b + 3],
+                    [b + 3, b + 4], [b + 4, b + 5], [b + 5, b + 6], [b + 6, b + 0]
+                );
+                if (baseType === 'T') {
+                    atoms.push(
+                        { name: 'O4', el: 'O', p: [-1.90, 0.0, -1.64] },
+                        { name: 'C7', el: 'C', p: [-4.62, 0.0, -2.30] }
+                    );
+                    bonds.push([b + 4, b + 7], [b + 5, b + 8]);
+                    hSites = [b + 7, b + 3];
+                } else {
+                    atoms.push({ name: 'N4', el: 'N', p: [-1.88, 0.0, -1.66] });
+                    bonds.push([b + 4, b + 7]);
+                    hSites = [b + 7, b + 3, b + 2];
+                }
+            }
+
+            let ppiStart = atoms.length;
+            if (withPPi) {
+                const pIdx = atoms.length;
+                atoms.push(
+                    { name: 'O3α', el: 'O', p: [-9.8, -2.5, -0.9], isPPi: true },
+                    { name: 'Pβ',  el: 'P', p: [-10.9, -3.5, -1.4], isPPi: true },
+                    { name: 'O1β', el: 'O', p: [-10.5, -4.7, -2.1], isPPi: true },
+                    { name: 'O3β', el: 'O', p: [-12.1, -2.8, -2.0], isPPi: true },
+                    { name: 'Pγ',  el: 'P', p: [-13.4, -3.6, -2.4], isPPi: true },
+                    { name: 'O1γ', el: 'O', p: [-14.5, -2.7, -2.8], isPPi: true },
+                    { name: 'O2γ', el: 'O', p: [-13.3, -4.9, -3.1], isPPi: true }
+                );
+                bonds.push(
+                    [0, pIdx], [pIdx, pIdx + 1], [pIdx + 1, pIdx + 2],
+                    [pIdx + 1, pIdx + 3], [pIdx + 3, pIdx + 4], [pIdx + 4, pIdx + 5], [pIdx + 4, pIdx + 6]
+                );
+            }
+
+            return { atoms, bonds, pIdx: 0, o3Idx: 10, hSites, ppiStart };
+        }
+
+        // 游離焦磷酸 (PPi) 啞鈴模板 (7 顆原子)
+        const PPI_TEMPLATE = {
+            atoms: [
+                { name: 'P1', el: 'P', p: [-1.45,  0.0,  0.0] },
+                { name: 'O1', el: 'O', p: [-2.25,  1.1,  0.4] },
+                { name: 'O2', el: 'O', p: [-2.25, -1.0, -0.5] },
+                { name: 'Ob', el: 'O', p: [ 0.00,  0.3,  0.0] },
+                { name: 'P2', el: 'P', p: [ 1.45,  0.0,  0.0] },
+                { name: 'O3', el: 'O', p: [ 2.25,  1.0, -0.5] },
+                { name: 'O4', el: 'O', p: [ 2.25, -1.1,  0.4] }
+            ],
+            bonds: [[0, 1], [0, 2], [0, 3], [3, 4], [4, 5], [4, 6]]
+        };
+
+        const TPL_STD = {
+            A: buildNucleotideTemplate('A', false),
+            T: buildNucleotideTemplate('T', false),
+            G: buildNucleotideTemplate('G', false),
+            C: buildNucleotideTemplate('C', false)
+        };
+        const TPL_DNTP = {
+            A: buildNucleotideTemplate('A', true),
+            T: buildNucleotideTemplate('T', true),
+            G: buildNucleotideTemplate('G', true),
+            C: buildNucleotideTemplate('C', true)
+        };
+
+        /**
+         * ============================================================================
+         * 2. WebGL2 GLSL ES 3.00 Raycasted Sphere & Cylinder Impostor 著色器
+         * ============================================================================
+         */
+        const SPHERE_VERT = `
+            precision highp float;
+            precision highp int;
+
+            in vec3 position;
+            in vec4 aSpherePosRad;   // xyz = worldPos, w = VdW radius (<=0 means hidden)
+            in vec4 aColorEmissive;  // rgb = albedo, a = emissive HDR boost
+            in vec4 aBentAO;         // xyz = bentNormal, w = analytic AO [0..1]
+
+            uniform mat4 uViewMatrix;
+            uniform mat4 uProjectionMatrix;
+            uniform float uAtomScale;
+
+            out vec3 vViewPos;
+            out vec3 vCenterView;
+            out float vRadius;
+            out vec3 vColor;
+            out float vEmissive;
+            out vec3 vBentNormalView;
+            out float vAO;
+
+            void main() {
+                float r = aSpherePosRad.w * uAtomScale;
+                if (r <= 0.001) {
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                    return;
+                }
+                vec3 worldPos = aSpherePosRad.xyz + position * (r * 1.04);
+                vec4 viewPos4 = uViewMatrix * vec4(worldPos, 1.0);
+                vViewPos = viewPos4.xyz;
+                vCenterView = (uViewMatrix * vec4(aSpherePosRad.xyz, 1.0)).xyz;
+                vRadius = r;
+                vColor = aColorEmissive.rgb;
+                vEmissive = aColorEmissive.a;
+
+                vec3 bn = (uViewMatrix * vec4(aBentAO.xyz, 0.0)).xyz;
+                float bnLen = length(bn);
+                vBentNormalView = bnLen > 1e-4 ? (bn / bnLen) : vec3(0.0, 1.0, 0.0);
+                vAO = aBentAO.w;
+
+                gl_Position = uProjectionMatrix * viewPos4;
+            }
+        `;
+
+        const SPHERE_FRAG = `
+            precision highp float;
+            precision highp int;
+
+            in vec3 vViewPos;
+            in vec3 vCenterView;
+            in float vRadius;
+            in vec3 vColor;
+            in float vEmissive;
+            in vec3 vBentNormalView;
+            in float vAO;
+
+            uniform mat4 uProjectionMatrix;
+            uniform float uAOStrength;
+            uniform int uStyleMode; // 0 = Macro Photoreal, 1 = Goodsell Ink
+
+            out vec4 fragColor;
+
+            void main() {
+                vec3 d = normalize(vViewPos);
+                float b = dot(d, vCenterView);
+                float cVal = dot(vCenterView, vCenterView) - vRadius * vRadius;
+                float disc = b * b - cVal;
+                if (disc < 0.0) discard;
+
+                float t = b - sqrt(disc);
+                if (t < 0.15) discard;
+
+                vec3 hitPos = d * t;
+                vec3 N = normalize(hitPos - vCenterView);
+                vec3 V = -d;
+
+                vec4 clipPos = uProjectionMatrix * vec4(hitPos, 1.0);
+                float ndcZ = clipPos.z / clipPos.w;
+                gl_FragDepth = clamp(ndcZ * 0.5 + 0.5, 0.0, 1.0);
+
+                // 解析式縫隙 AO + 彎曲法線方向遮蔽
+                float dirAO = clamp(0.5 + 0.5 * dot(N, vBentNormalView), 0.12, 1.0);
+                float rawAO = clamp(vAO * (0.60 + 0.40 * dirAO), 0.06, 1.0);
+                float ao = clamp(mix(1.0, pow(rawAO, 1.18), clamp(uAOStrength, 0.0, 1.6)), 0.05, 1.0);
+
+                vec3 col;
+                if (uStyleMode == 0) {
+                    // 三點微距攝影棚光照 (暖象牙主光 + 水青補光 + 電光背緣光)
+                    vec3 L1 = normalize(vec3(0.52, 0.74, 0.62));
+                    vec3 L2 = normalize(vec3(-0.78, -0.22, 0.44));
+                    vec3 L3 = normalize(vec3(0.12, 0.35, -0.92));
+
+                    float ndl1 = dot(N, L1);
+                    float diff1 = max(ndl1, 0.0);
+                    float wrap1 = max((ndl1 + 0.42) / 1.42, 0.0); // Wrap-diffuse SSS
+                    float diff2 = max(dot(N, L2), 0.0);
+                    float rimBack = max(dot(N, L3), 0.0);
+
+                    // GGX-like 雙層清漆高光
+                    vec3 H1 = normalize(L1 + V);
+                    float specBroad = pow(max(dot(N, H1), 0.0), 30.0) * 0.28;
+                    float specSharp = pow(max(dot(N, H1), 0.0), 128.0) * 0.52;
+
+                    float ndv = max(dot(N, V), 0.0);
+                    float fresnel = pow(1.0 - ndv, 3.2);
+
+                    vec3 aoTint = mix(vec3(0.06, 0.14, 0.28), vec3(1.0), ao);
+                    vec3 sss = vColor * vec3(1.12, 0.94, 0.86) * wrap1 * 0.22;
+                    vec3 lit = (vColor * (0.14 + 0.70 * diff1 * vec3(1.03, 0.99, 0.94) + 0.25 * diff2 * vec3(0.58, 0.90, 1.0)) + sss) * aoTint;
+                    lit += (specBroad + specSharp) * (0.30 + 0.70 * ao) * vec3(0.95, 0.98, 1.0);
+                    lit += fresnel * (0.24 + 0.32 * rimBack) * mix(vec3(0.28, 0.82, 1.0), vColor, 0.45) * (0.4 + 0.6 * ao);
+
+                    // HDR 發光 (僅當 vEmissive > 0 時超過 Bloom 門檻 0.88)
+                    lit += vColor * vEmissive * 1.45;
+
+                    float fog = smoothstep(80.0, 210.0, t);
+                    col = mix(lit, vec3(0.02, 0.04, 0.085), fog * 0.62);
+                } else {
+                    // Goodsell 科學插畫風 (量化階調 + 強烈縫隙陰影 + 解析式 Fresnel 墨線)
+                    vec3 pastel = mix(vColor, vec3(0.96, 0.95, 0.92), 0.26);
+                    vec3 L = normalize(vec3(0.35, 0.65, 0.72));
+                    float cel = floor((0.55 + 0.45 * max(dot(N, L), 0.0)) * 3.5) / 3.5;
+                    float inkAO = clamp(mix(1.0, pow(rawAO, 1.5), clamp(uAOStrength * 1.15, 0.0, 1.8)), 0.14, 1.0);
+                    vec3 body = pastel * (0.45 + 0.55 * cel) * inkAO + vColor * vEmissive * 0.9;
+                    float outline = smoothstep(0.24, 0.36, max(dot(N, V), 0.0));
+                    col = mix(vec3(0.04, 0.06, 0.10), body, outline);
+                }
+
+                fragColor = vec4(col, 1.0);
+            }
+        `;
+
+        const CYL_VERT = `
+            precision highp float;
+            precision highp int;
+
+            in vec3 position;
+            in vec3 aPosA;
+            in vec3 aPosB;
+            in vec4 aRadType; // x=radius, y=type(0 cov, 1 hbond, 2 glow/ppi/nick), z=strain, w=alive
+            in vec3 aColorA;
+            in vec3 aColorB;
+
+            uniform mat4 uViewMatrix;
+            uniform mat4 uProjectionMatrix;
+            uniform float uBondScale;
+            uniform float uHBondScale;
+
+            out vec3 vViewPos;
+            out vec3 vPosAView;
+            out vec3 vDirView;
+            out float vLen;
+            out float vRad;
+            out float vType;
+            out float vStrain;
+            out vec3 vColorA;
+            out vec3 vColorB;
+
+            void main() {
+                if (aRadType.w < 0.5) {
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                    return;
+                }
+                float scale = (aRadType.y > 0.5 && aRadType.y < 1.5) ? uHBondScale : uBondScale;
+                if (aRadType.y > 1.5) scale = max(uBondScale, 1.1);
+
+                float r = aRadType.x * scale;
+                vec3 axis = aPosB - aPosA;
+                float len = length(axis);
+                if (r <= 0.001 || len < 0.01) {
+                    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                    return;
+                }
+
+                vec3 dir = axis / len;
+                vec3 ref = abs(dir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                vec3 right = normalize(cross(ref, dir));
+                vec3 up = cross(dir, right);
+
+                vec3 mid = 0.5 * (aPosA + aPosB);
+                vec3 worldPos = mid
+                    + right * (position.x * r * 1.08)
+                    + up    * (position.y * r * 1.08)
+                    + dir   * (position.z * (len * 0.5 + r * 0.06));
+
+                vec4 viewPos4 = uViewMatrix * vec4(worldPos, 1.0);
+                vViewPos = viewPos4.xyz;
+                vPosAView = (uViewMatrix * vec4(aPosA, 1.0)).xyz;
+                vDirView = normalize((uViewMatrix * vec4(dir, 0.0)).xyz);
+                vLen = len;
+                vRad = r;
+                vType = aRadType.y;
+                vStrain = aRadType.z;
+                vColorA = aColorA;
+                vColorB = aColorB;
+
+                gl_Position = uProjectionMatrix * viewPos4;
+            }
+        `;
+
+        const CYL_FRAG = `
+            precision highp float;
+            precision highp int;
+
+            in vec3 vViewPos;
+            in vec3 vPosAView;
+            in vec3 vDirView;
+            in float vLen;
+            in float vRad;
+            in float vType;
+            in float vStrain;
+            in vec3 vColorA;
+            in vec3 vColorB;
+
+            uniform mat4 uProjectionMatrix;
+            uniform float uTime;
+            uniform int uStyleMode;
+
+            out vec4 fragColor;
+
+            void main() {
+                vec3 d = normalize(vViewPos);
+                vec3 u = normalize(vDirView);
+                vec3 oc = -vPosAView;
+
+                vec3 dPerp = d - u * dot(d, u);
+                vec3 ocPerp = oc - u * dot(oc, u);
+
+                float qa = dot(dPerp, dPerp);
+                float qb = dot(dPerp, ocPerp);
+                float qc = dot(ocPerp, ocPerp) - vRad * vRad;
+                float disc = qb * qb - qa * qc;
+
+                float tHit = -1.0;
+                float hHit = 0.0;
+                vec3 N = vec3(0.0, 1.0, 0.0);
+
+                if (disc >= 0.0 && qa > 1e-6) {
+                    float tSide = (-qb - sqrt(disc)) / qa;
+                    if (tSide > 0.15) {
+                        vec3 pSide = d * tSide;
+                        float h = dot(pSide - vPosAView, u);
+                        if (h >= 0.0 && h <= vLen) {
+                            tHit = tSide;
+                            hHit = h;
+                            N = normalize((pSide - vPosAView) - u * h);
+                        }
+                    }
+                }
+                if (tHit < 0.0) {
+                    float denom = dot(d, u);
+                    if (abs(denom) > 1e-5) {
+                        float capH = denom > 0.0 ? 0.0 : vLen;
+                        vec3 capC = vPosAView + u * capH;
+                        float tCap = dot(capC, u) / denom;
+                        if (tCap > 0.15) {
+                            vec3 pCap = d * tCap;
+                            vec3 diffC = pCap - capC;
+                            if (dot(diffC, diffC) <= vRad * vRad) {
+                                tHit = tCap;
+                                hHit = capH;
+                                N = denom > 0.0 ? -u : u;
+                            }
+                        }
+                    }
+                }
+                if (tHit < 0.0) discard;
+
+                float emissive = 0.0;
+                vec3 baseCol;
+                if (vType > 0.5 && vType < 1.5) {
+                    // 氫鍵動態發光虛線 + 拉伸應變變色 (青藍 -> 琥珀 -> 警示紅)
+                    float phase = fract(hHit * 1.5 - uTime * (1.4 + vStrain * 2.6));
+                    if (phase > 0.56) discard;
+                    vec3 calmCol = vColorA;
+                    vec3 warnCol = vec3(1.0, 0.66, 0.12);
+                    vec3 critCol = vec3(1.0, 0.14, 0.30);
+                    baseCol = vStrain < 0.5
+                        ? mix(calmCol, warnCol, vStrain * 2.0)
+                        : mix(warnCol, critCol, (vStrain - 0.5) * 2.0);
+                    emissive = 0.92 + 0.75 * vStrain;
+                } else if (vType > 1.5) {
+                    // 焦磷酸高能鍵 / 剛合成催化閃光鍵
+                    baseCol = vColorA;
+                    emissive = 1.05;
+                } else {
+                    float frac = clamp(hHit / vLen, 0.0, 1.0);
+                    baseCol = mix(vColorA, vColorB, smoothstep(0.46, 0.54, frac));
+                }
+
+                vec3 hitPos = d * tHit;
+                vec4 clipPos = uProjectionMatrix * vec4(hitPos, 1.0);
+                float ndcZ = clipPos.z / clipPos.w;
+                gl_FragDepth = clamp(ndcZ * 0.5 + 0.5, 0.0, 1.0);
+
+                vec3 V = -d;
+                vec3 col;
+                if (uStyleMode == 0) {
+                    vec3 L1 = normalize(vec3(0.52, 0.74, 0.62));
+                    vec3 L2 = normalize(vec3(-0.78, -0.22, 0.44));
+                    float diff1 = max(dot(N, L1), 0.0);
+                    float diff2 = max(dot(N, L2), 0.0);
+                    vec3 H1 = normalize(L1 + V);
+                    float spec = pow(max(dot(N, H1), 0.0), 40.0) * 0.32;
+                    vec3 lit = baseCol * (0.20 + 0.68 * diff1 + 0.22 * diff2) + spec + baseCol * emissive;
+                    float fog = smoothstep(80.0, 210.0, tHit);
+                    col = mix(lit, vec3(0.02, 0.04, 0.085), fog * 0.62);
+                } else {
+                    vec3 pastel = mix(baseCol, vec3(0.95, 0.94, 0.91), 0.22);
+                    vec3 L = normalize(vec3(0.35, 0.65, 0.72));
+                    vec3 body = pastel * (0.72 + 0.28 * max(dot(N, L), 0.0)) + baseCol * emissive * 0.85;
+                    float outline = smoothstep(0.22, 0.35, max(dot(N, V), 0.0));
+                    col = mix(vec3(0.04, 0.06, 0.10), body, outline);
+                }
+
+                fragColor = vec4(col, 1.0);
+            }
+        `;
+
+        /**
+         * ============================================================================
+         * 3. 應用程式狀態與預配置零 GC 記憶體結構
+         * ============================================================================
+         */
+        const state = {
+            progress: 0.22,     // 啟動時直接停在 22% 並自動播放，立即看到解旋叉 + 前導鏈 + 岡崎片段！
+            playing: true,
+            speed: 1.0,
+            colorScheme: 'semiconservative', // 'semiconservative' | 'cpk' | 'base'
+            styleMode: 0,       // 0 = photoreal, 1 = goodsell
+            repMode: 'ballstick',
+            aoStrength: 1.05,
+            enzymeOpacity: 0.45,
+            thermalAmp: 1.0,
+            dntpConc: 20,
+            showEnzymes: true,
+            showGuides: true,
+            useBloom: true,
+            selectedNuc: null   // { strand, bp, baseChar, atomName, el, pos, hbondText }
+        };
+
+        // --- 預計算 4 條鏈 + 20 游離 dNTP + 10 焦磷酸 的靜態索引表 ---
+        // 總核苷酸槽位：
+        // 0..27:   Strand 0 (親代模板 A, 左側 3'->5')
+        // 28..55:  Strand 1 (親代模板 B, 右側 5'->3')
+        // 56..83:  Strand 2 (前導新鏈, 左側 5'->3')
+        // 84..111: Strand 3 (滯後新鏈, 右側 5'->3' 逆向)
+        // 112..131: 20 個游離 dNTP
+        const TOTAL_NUC_SLOTS = NUM_BP * 4 + FREE_DNTP_COUNT; // 132
+
+        const nucBaseChar = new Array(TOTAL_NUC_SLOTS);
+        const nucStrandRole = new Uint8Array(TOTAL_NUC_SLOTS); // 0=ParA, 1=ParB, 2=Lead, 3=Lag, 4=FreeDNTP
+        const nucBPIndex = new Int16Array(TOTAL_NUC_SLOTS);
+        const nucAtomStart = new Int32Array(TOTAL_NUC_SLOTS);
+        const nucAtomCount = new Int32Array(TOTAL_NUC_SLOTS);
+        const nucPos = new Float32Array(TOTAL_NUC_SLOTS * 3);
+        const nucQuat = new Float32Array(TOTAL_NUC_SLOTS * 4);
+        const nucVisible = new Uint8Array(TOTAL_NUC_SLOTS);
+        const nucFlash = new Float32Array(TOTAL_NUC_SLOTS); // 合成瞬間發光衰減
+
+        // 游離 dNTP 軌道種子
+        const freeSeeds = [];
+        for (let i = 0; i < FREE_DNTP_COUNT; i++) {
+            const angle = (i / FREE_DNTP_COUNT) * Math.PI * 2 + (i % 3) * 0.4;
+            const radius = 26 + (i % 4) * 5.5;
+            const yBase = -42 + (i / FREE_DNTP_COUNT) * 84;
+            freeSeeds.push({
+                base: ['A', 'T', 'G', 'C'][i % 4],
+                angle, radius, yBase,
+                speed: 0.25 + (i % 5) * 0.08,
+                phase: i * 1.7
+            });
+        }
+
+        // 釋放的焦磷酸 (PPi) 動態物件池
+        const ppiPool = [];
+        let ppiAtomStart = 0;
+        let ppiCursor = 0;
+
+        // 全原子與鍵結平鋪陣列 (預配置，零 GC)
+        let MAX_ATOMS = 0;
+        let MAX_BONDS = 0;
+        let atomLocalPos, atomElement, atomNameArr, atomNucIdx, atomIsPPi;
+        let gpuAtomPosRad, gpuAtomColEm, gpuAtomBentAO;
+
+        let bondAtomA, bondAtomB, bondKind, bondParentBP, bondExtraIdx;
+        let gpuBondPosA, gpuBondPosB, gpuBondRadType, gpuBondColA, gpuBondColB;
+
+        // 空間雜湊網格 (Zero-GC Flat Linked List, 4.5 Å)
+        const CELL_SIZE = 4.5;
+        const INV_CELL_SIZE = 1.0 / CELL_SIZE;
+        const HASH_SIZE = 2048;
+        const HASH_MASK = HASH_SIZE - 1;
+        const cellHead = new Int32Array(HASH_SIZE);
+        let atomNext;
+
+        // Three.js 核心變數
+        let scene, camera, renderer, composer, bloomPass, controls;
+        let sphereMesh, sphereMat, cylMesh, cylMat;
+        let attrAtomPosRad, attrAtomColEm, attrAtomBentAO;
+        let attrBondPosA, attrBondPosB, attrBondRadType, attrBondColA, attrBondColB;
+
+        // 酶複合體、導引軌跡、缺口標記、火花與選取光環
+        let helicaseGroup, leadPolGroup, lagPolGroup, ligaseGroup;
+        let leadGuideLine, lagGuideLine;
+        const nickMarkers = [];
+        let selectionHalo;
+
+        const MAX_SPARKS = 280;
+        const sparkPos = new Float32Array(MAX_SPARKS * 3);
+        const sparkVel = new Float32Array(MAX_SPARKS * 3);
+        const sparkCol = new Float32Array(MAX_SPARKS * 3);
+        const sparkLife = new Float32Array(MAX_SPARKS);
+        let sparkPoints, sparkCursor = 0;
+
+        // 攝影機平滑過渡
+        let camAnimActive = false;
+        const camTargetPos = new THREE.Vector3(0, 6, 86);
+        const camTargetLook = new THREE.Vector3(0, 0, 0);
+
+        // 事件追蹤 (避免重複噴火花)
+        const prevHBondBroken = new Uint8Array(NUM_BP);
+        let prevLeadCount = -1;
+        const prevLagCounts = new Int8Array(4).fill(-1);
+        const prevNickSealed = new Uint8Array(3);
+
+        // 零 GC 暫存數學物件
+        const _v1 = new THREE.Vector3();
+        const _v2 = new THREE.Vector3();
+        const _v3 = new THREE.Vector3();
+        const _q1 = new THREE.Quaternion();
+        const _q2 = new THREE.Quaternion();
+        const _qFlipZ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+        const _raycaster = new THREE.Raycaster();
+        const _ndc = new THREE.Vector2();
+
+        /**
+         * ============================================================================
+         * 4. 建立靜態全原子與鍵結索引表 (一次配置，執行期零 GC)
+         * ============================================================================
+         */
+        function initMolecularBuffers() {
+            const tmpLocalPos = [];
+            const tmpEl = [];
+            const tmpName = [];
+            const tmpNucIdx = [];
+            const tmpIsPPi = [];
+            const tmpBonds = []; // { a, b, kind, bp, extra }
+            // kind: 0=intra-covalent, 1=backbone, 2=parental-H, 3=lead-H, 4=lag-H, 5=ppi-covalent
+
+            // 1) 4 條 DNA 鏈 (4 x 28 = 112 核苷酸)
+            for (let s = 0; s < 4; s++) {
+                for (let i = 0; i < NUM_BP; i++) {
+                    const slot = s * NUM_BP + i;
+                    const ch = (s === 0 || s === 3) ? SEQ_TEMPLATE_A[i] : COMP[SEQ_TEMPLATE_A[i]];
+                    nucBaseChar[slot] = ch;
+                    nucStrandRole[slot] = s;
+                    nucBPIndex[slot] = i;
+
+                    const tpl = TPL_STD[ch];
+                    const aStart = tmpNucIdx.length;
+                    nucAtomStart[slot] = aStart;
+                    nucAtomCount[slot] = tpl.atoms.length;
+
+                    for (let k = 0; k < tpl.atoms.length; k++) {
+                        const a = tpl.atoms[k];
+                        tmpLocalPos.push(a.p[0], a.p[1], a.p[2]);
+                        tmpEl.push(a.el);
+                        tmpName.push(a.name);
+                        tmpNucIdx.push(slot);
+                        tmpIsPPi.push(0);
+                    }
+                    for (let b = 0; b < tpl.bonds.length; b++) {
+                        tmpBonds.push({ a: aStart + tpl.bonds[b][0], b: aStart + tpl.bonds[b][1], kind: 0, bp: i, extra: s });
+                    }
+                }
+            }
+
+            // 2) 20 個游離 dNTP (含高能焦磷酸尾端)
+            for (let f = 0; f < FREE_DNTP_COUNT; f++) {
+                const slot = NUM_BP * 4 + f;
+                const ch = freeSeeds[f].base;
+                nucBaseChar[slot] = ch;
+                nucStrandRole[slot] = 4;
+                nucBPIndex[slot] = f;
+
+                const tpl = TPL_DNTP[ch];
+                const aStart = tmpNucIdx.length;
+                nucAtomStart[slot] = aStart;
+                nucAtomCount[slot] = tpl.atoms.length;
+
+                for (let k = 0; k < tpl.atoms.length; k++) {
+                    const a = tpl.atoms[k];
+                    tmpLocalPos.push(a.p[0], a.p[1], a.p[2]);
+                    tmpEl.push(a.el);
+                    tmpName.push(a.name);
+                    tmpNucIdx.push(slot);
+                    tmpIsPPi.push(a.isPPi ? 1 : 0);
+                }
+                for (let b = 0; b < tpl.bonds.length; b++) {
+                    const isP = (tpl.bonds[b][0] >= tpl.ppiStart || tpl.bonds[b][1] >= tpl.ppiStart);
+                    tmpBonds.push({ a: aStart + tpl.bonds[b][0], b: aStart + tpl.bonds[b][1], kind: isP ? 5 : 0, bp: f, extra: 4 });
+                }
+            }
+
+            // 3) 10 個釋放的焦磷酸 (PPi) 啞鈴粒子槽位
+            ppiAtomStart = tmpNucIdx.length;
+            for (let p = 0; p < MAX_PPI_COUNT; p++) {
+                const aStart = tmpNucIdx.length;
+                ppiPool.push({
+                    atomStart: aStart,
+                    pos: new THREE.Vector3(0, 9999, 0),
+                    vel: new THREE.Vector3(),
+                    rot: new THREE.Quaternion(),
+                    life: 0
+                });
+                for (let k = 0; k < PPI_TEMPLATE.atoms.length; k++) {
+                    const a = PPI_TEMPLATE.atoms[k];
+                    tmpLocalPos.push(a.p[0], a.p[1], a.p[2]);
+                    tmpEl.push(a.el);
+                    tmpName.push(a.name);
+                    tmpNucIdx.push(-1 - p);
+                    tmpIsPPi.push(1);
+                }
+                for (let b = 0; b < PPI_TEMPLATE.bonds.length; b++) {
+                    tmpBonds.push({ a: aStart + PPI_TEMPLATE.bonds[b][0], b: aStart + PPI_TEMPLATE.bonds[b][1], kind: 5, bp: p, extra: 5 });
+                }
+            }
+
+            // 4) 磷酸二酯骨架鍵 (4 條鏈各 27 根)
+            for (let s = 0; s < 4; s++) {
+                for (let i = 0; i < NUM_BP - 1; i++) {
+                    const slotA = s * NUM_BP + i;
+                    const slotB = s * NUM_BP + i + 1;
+                    const isUpward53 = (s === 0 || s === 3);
+                    const aIdx = isUpward53 ? (nucAtomStart[slotA] + 10) : (nucAtomStart[slotA] + 0);
+                    const bIdx = isUpward53 ? (nucAtomStart[slotB] + 0)  : (nucAtomStart[slotB] + 10);
+                    tmpBonds.push({ a: aIdx, b: bIdx, kind: 1, bp: i, extra: s });
+                }
+            }
+
+            // 5) Watson-Crick 氫鍵：親代 (0-1)、前導雙螺旋 (0-2)、滯後雙螺旋 (1-3)
+            const addHBonds = (sA, sB, kind) => {
+                for (let i = 0; i < NUM_BP; i++) {
+                    const slotA = sA * NUM_BP + i;
+                    const slotB = sB * NUM_BP + i;
+                    const tplA = TPL_STD[nucBaseChar[slotA]];
+                    const tplB = TPL_STD[nucBaseChar[slotB]];
+                    const cnt = Math.min(tplA.hSites.length, tplB.hSites.length);
+                    for (let h = 0; h < cnt; h++) {
+                        tmpBonds.push({
+                            a: nucAtomStart[slotA] + tplA.hSites[h],
+                            b: nucAtomStart[slotB] + tplB.hSites[h],
+                            kind,
+                            bp: i,
+                            extra: h
+                        });
+                    }
+                }
+            };
+            addHBonds(0, 1, 2); // 親代氫鍵
+            addHBonds(0, 2, 3); // 前導新鏈氫鍵
+            addHBonds(1, 3, 4); // 滯後新鏈氫鍵
+
+            // 寫入定長 TypedArrays
+            MAX_ATOMS = tmpNucIdx.length;
+            MAX_BONDS = tmpBonds.length;
+
+            atomLocalPos = new Float32Array(tmpLocalPos);
+            atomElement = tmpEl;
+            atomNameArr = tmpName;
+            atomNucIdx = new Int32Array(tmpNucIdx);
+            atomIsPPi = new Uint8Array(tmpIsPPi);
+            atomNext = new Int32Array(MAX_ATOMS);
+
+            gpuAtomPosRad = new Float32Array(MAX_ATOMS * 4);
+            gpuAtomColEm = new Float32Array(MAX_ATOMS * 4);
+            gpuAtomBentAO = new Float32Array(MAX_ATOMS * 4);
+
+            bondAtomA = new Int32Array(MAX_BONDS);
+            bondAtomB = new Int32Array(MAX_BONDS);
+            bondKind = new Uint8Array(MAX_BONDS);
+            bondParentBP = new Int16Array(MAX_BONDS);
+            bondExtraIdx = new Uint8Array(MAX_BONDS);
+
+            gpuBondPosA = new Float32Array(MAX_BONDS * 3);
+            gpuBondPosB = new Float32Array(MAX_BONDS * 3);
+            gpuBondRadType = new Float32Array(MAX_BONDS * 4);
+            gpuBondColA = new Float32Array(MAX_BONDS * 3);
+            gpuBondColB = new Float32Array(MAX_BONDS * 3);
+
+            for (let b = 0; b < MAX_BONDS; b++) {
+                bondAtomA[b] = tmpBonds[b].a;
+                bondAtomB[b] = tmpBonds[b].b;
+                bondKind[b] = tmpBonds[b].kind;
+                bondParentBP[b] = tmpBonds[b].bp;
+                bondExtraIdx[b] = tmpBonds[b].extra;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 5. 生物學精確複製叉編舞引擎 (支援連續播放與任意時間軸前後拖曳)
+         * ============================================================================
+         */
+        function smoothstep(edge0, edge1, x) {
+            const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        function spawnSparks(x, y, z, count, r, g, b) {
+            for (let i = 0; i < count; i++) {
+                const idx = sparkCursor % MAX_SPARKS;
+                sparkCursor++;
+                const i3 = idx * 3;
+                sparkPos[i3] = x; sparkPos[i3 + 1] = y; sparkPos[i3 + 2] = z;
+                const sp = 5.5 + Math.random() * 14.0;
+                const th = Math.random() * Math.PI * 2;
+                const ph = Math.acos(2 * Math.random() - 1);
+                sparkVel[i3]     = sp * Math.sin(ph) * Math.cos(th);
+                sparkVel[i3 + 1] = sp * Math.cos(ph);
+                sparkVel[i3 + 2] = sp * Math.sin(ph) * Math.sin(th);
+                sparkCol[i3] = r; sparkCol[i3 + 1] = g; sparkCol[i3 + 2] = b;
+                sparkLife[idx] = 0.55 + Math.random() * 0.45;
+            }
+        }
+
+        function spawnPPi(x, y, z, dirX) {
+            const ppi = ppiPool[ppiCursor % MAX_PPI_COUNT];
+            ppiCursor++;
+            ppi.pos.set(x, y, z);
+            ppi.vel.set(dirX * (8 + Math.random() * 6), (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8);
+            ppi.rot.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
+            ppi.life = 2.6;
+        }
+
+        // 儲存每幀即時遙測供 UI 與序列圖使用
+        const liveTelemetry = {
+            forkBP: 0,
+            unwoundCount: 0,
+            leadCount: 0,
+            lagSynthFlags: new Uint8Array(NUM_BP),
+            fragStates: ['等待中', '等待中', '等待中', '等待中'], // 等待中 / 合成中 / 缺口待封 / 已接合
+            nickSealed: [false, false, false],
+            hBroken: 0,
+            hFormed: 0,
+            activeAtoms: 0,
+            leadDockingPos: new THREE.Vector3(),
+            lagDockingPos: new THREE.Vector3(),
+            forkWorldY: 0
+        };
+
+        /**
+         * 計算給定進度 P ∈ [0, 1] 下所有 4 條鏈、游離 dNTP、導引軌跡與酶複合體的 SE(3) 姿態
+         */
+        function evaluateReplicationChoreography(timeSec, dt) {
+            const P = state.progress;
+            const forkBP = P * 32.2; // 0..32.2 (確保最後一個岡崎片段與連接酶皆有充裕時間完成)
+            liveTelemetry.forkBP = forkBP;
+
+            const rise = 3.4;
+            const twistStep = (2 * Math.PI) / 10.5;
+            const yStart = -((NUM_BP - 1) * rise) * 0.5; // -45.9 Å
+            const armSepX = 13.5; // 倒 Y 型左右子鏈半徑 (兩條子雙螺旋中心距 27 Å)
+            const thermal = state.thermalAmp * 0.14;
+
+            // --- A. 更新前導鏈與滯後鏈合成狀態 ---
+            const leadFloat = THREE.MathUtils.clamp(forkBP - 2.3, 0, NUM_BP);
+            const leadDone = Math.floor(leadFloat);
+            const leadFrac = leadFloat - leadDone;
+            liveTelemetry.leadCount = leadDone;
+
+            liveTelemetry.lagSynthFlags.fill(0);
+            let activeLagFrag = -1;
+            let activeLagBP = -1;
+            let activeLagFrac = 0;
+
+            for (let f = 0; f < 4; f++) {
+                const fg = OKAZAKI_FRAGS[f];
+                const raw = (forkBP - fg.triggerFork) / fg.durationFork;
+                if (raw <= 0) {
+                    liveTelemetry.fragStates[f] = '等待中';
+                } else if (raw < 1) {
+                    liveTelemetry.fragStates[f] = '合成中';
+                    const stepsFloat = raw * 7.0;
+                    const stepsDone = Math.floor(stepsFloat);
+                    for (let k = 0; k < stepsDone; k++) {
+                        liveTelemetry.lagSynthFlags[fg.startBP - k] = 1;
+                    }
+                    activeLagFrag = f;
+                    activeLagBP = fg.startBP - stepsDone;
+                    activeLagFrac = stepsFloat - stepsDone;
+                } else {
+                    for (let bp = fg.endBP; bp <= fg.startBP; bp++) {
+                        liveTelemetry.lagSynthFlags[bp] = 1;
+                    }
+                    // 檢查此片段上方的缺口是否已封合
+                    const nickDone = (f === 3) ? true : (forkBP >= NICKS[f].sealEndFork);
+                    liveTelemetry.fragStates[f] = nickDone ? '已接合' : '缺口待封';
+                }
+            }
+
+            // 檢查 3 個缺口的連接酶封合進度
+            let activeLigaseY = null;
+            for (let n = 0; n < 3; n++) {
+                const nk = NICKS[n];
+                const sealed = forkBP >= nk.sealEndFork;
+                liveTelemetry.nickSealed[n] = sealed;
+                if (sealed && !prevNickSealed[n] && state.playing) {
+                    const ny = yStart + (nk.lowerBP + 0.5) * rise;
+                    spawnSparks(armSepX, ny, 0, 28, 1.0, 0.82, 0.22);
+                }
+                prevNickSealed[n] = sealed;
+
+                if (forkBP >= nk.sealStartFork && forkBP < nk.sealEndFork) {
+                    activeLigaseY = yStart + (nk.lowerBP + 0.5) * rise;
+                }
+            }
+
+            // --- B. 計算 4 條鏈共 112 個核苷酸的 SE(3) 姿態 ---
+            let unwound = 0;
+            for (let i = 0; i < NUM_BP; i++) {
+                const u = smoothstep(0, 1, (forkBP - i) / 3.2);
+                if (u > 0.42) unwound++;
+
+                const yBase = yStart + i * rise;
+                const theta = i * twistStep;
+                const breathX = Math.sin(timeSec * 2.4 + i * 0.6) * thermal;
+                const breathZ = Math.cos(timeSec * 2.1 + i * 0.5) * thermal;
+
+                // 親代模板 A (Strand 0, 向左分叉至 -armSepX)
+                const leftX = -armSepX * u + breathX;
+                const s0 = i;
+                nucPos[s0 * 3] = leftX;
+                nucPos[s0 * 3 + 1] = yBase;
+                nucPos[s0 * 3 + 2] = breathZ;
+                _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), theta);
+                nucQuat[s0 * 4] = _q1.x; nucQuat[s0 * 4 + 1] = _q1.y; nucQuat[s0 * 4 + 2] = _q1.z; nucQuat[s0 * 4 + 3] = _q1.w;
+                nucVisible[s0] = 1;
+
+                // 親代模板 B (Strand 1, 向右分叉至 +armSepX)
+                // 未被滯後鏈配對的單鏈段呈現較明顯的 ssDNA 柔性熱擺動
+                const ssWiggle = (u > 0.45 && !liveTelemetry.lagSynthFlags[i]) ? (1.8 * thermal) : 0.0;
+                const rightX = armSepX * u - breathX + Math.sin(timeSec * 3.1 + i * 0.9) * ssWiggle;
+                const rightZ = -breathZ + Math.cos(timeSec * 2.8 + i * 0.8) * ssWiggle;
+                const s1 = NUM_BP + i;
+                nucPos[s1 * 3] = rightX;
+                nucPos[s1 * 3 + 1] = yBase;
+                nucPos[s1 * 3 + 2] = rightZ;
+                _q2.copy(_q1).multiply(_qFlipZ);
+                nucQuat[s1 * 4] = _q2.x; nucQuat[s1 * 4 + 1] = _q2.y; nucQuat[s1 * 4 + 2] = _q2.z; nucQuat[s1 * 4 + 3] = _q2.w;
+                nucVisible[s1] = 1;
+
+                // 親代氫鍵斷裂瞬間噴射火花
+                const isBroken = u >= 0.42;
+                if (isBroken && !prevHBondBroken[i] && state.playing) {
+                    spawnSparks(0, yBase, 0, 10, 0.25, 0.92, 1.0);
+                }
+                prevHBondBroken[i] = isBroken ? 1 : 0;
+
+                // 前導新鏈 (Strand 2, 與 Strand 0 互補配對)
+                const s2 = NUM_BP * 2 + i;
+                nucPos[s2 * 3] = leftX;
+                nucPos[s2 * 3 + 1] = yBase;
+                nucPos[s2 * 3 + 2] = breathZ;
+                nucQuat[s2 * 4] = _q2.x; nucQuat[s2 * 4 + 1] = _q2.y; nucQuat[s2 * 4 + 2] = _q2.z; nucQuat[s2 * 4 + 3] = _q2.w;
+                nucVisible[s2] = (i < leadDone) ? 1 : 0;
+                nucFlash[s2] = Math.max(0, nucFlash[s2] - dt * 1.8);
+
+                // 滯後新鏈 (Strand 3, 與 Strand 1 互補配對)
+                const s3 = NUM_BP * 3 + i;
+                nucPos[s3 * 3] = rightX;
+                nucPos[s3 * 3 + 1] = yBase;
+                nucPos[s3 * 3 + 2] = rightZ;
+                nucQuat[s3 * 4] = _q1.x; nucQuat[s3 * 4 + 1] = _q1.y; nucQuat[s3 * 4 + 2] = _q1.z; nucQuat[s3 * 4 + 3] = _q1.w;
+                nucVisible[s3] = liveTelemetry.lagSynthFlags[i] ? 1 : 0;
+                nucFlash[s3] = Math.max(0, nucFlash[s3] - dt * 1.8);
+            }
+            liveTelemetry.unwoundCount = unwound;
+
+            // 前導鏈剛鎖定新核苷酸時觸發催化閃光與焦磷酸 (PPi) 釋放
+            if (leadDone > prevLeadCount && prevLeadCount >= 0 && state.playing && leadDone <= NUM_BP) {
+                const idx = leadDone - 1;
+                const s2 = NUM_BP * 2 + idx;
+                nucFlash[s2] = 1.0;
+                spawnSparks(nucPos[s2 * 3], nucPos[s2 * 3 + 1], nucPos[s2 * 3 + 2], 14, 0.2, 1.0, 0.72);
+                spawnPPi(nucPos[s2 * 3] - 4, nucPos[s2 * 3 + 1], nucPos[s2 * 3 + 2], -1);
+            }
+            prevLeadCount = leadDone;
+
+            // 滯後鏈剛鎖定新核苷酸時觸發催化閃光與焦磷酸釋放
+            for (let f = 0; f < 4; f++) {
+                let cnt = 0;
+                for (let bp = OKAZAKI_FRAGS[f].endBP; bp <= OKAZAKI_FRAGS[f].startBP; bp++) {
+                    if (liveTelemetry.lagSynthFlags[bp]) cnt++;
+                }
+                if (cnt > prevLagCounts[f] && prevLagCounts[f] >= 0 && state.playing) {
+                    const newestBP = OKAZAKI_FRAGS[f].startBP - (cnt - 1);
+                    const s3 = NUM_BP * 3 + newestBP;
+                    nucFlash[s3] = 1.0;
+                    spawnSparks(nucPos[s3 * 3], nucPos[s3 * 3 + 1], nucPos[s3 * 3 + 2], 14, 1.0, 0.72, 0.2);
+                    spawnPPi(nucPos[s3 * 3] + 4, nucPos[s3 * 3 + 1], nucPos[s3 * 3 + 2], 1);
+                }
+                prevLagCounts[f] = cnt;
+            }
+
+            // --- C. 游離 dNTP 緩衝池 + 自動導引吸附曲線 (Leading & Lagging) ---
+            let leadGuideSlot = -1;
+            let lagGuideSlot = -1;
+            const leadNeedBase = (leadDone < NUM_BP && forkBP > 2.3) ? nucBaseChar[NUM_BP * 2 + leadDone] : null;
+            const lagNeedBase = (activeLagBP >= 0) ? nucBaseChar[NUM_BP * 3 + activeLagBP] : null;
+
+            for (let f = 0; f < FREE_DNTP_COUNT; f++) {
+                const slot = NUM_BP * 4 + f;
+                if (f >= state.dntpConc) {
+                    nucVisible[slot] = 0;
+                    continue;
+                }
+                nucVisible[slot] = 1;
+                const sd = freeSeeds[f];
+
+                // 預設水溶液布朗運動漂浮姿態
+                const ang = sd.angle + timeSec * sd.speed * 0.35;
+                const fx = Math.cos(ang) * sd.radius + Math.sin(timeSec * 1.4 + sd.phase) * 2.2;
+                const fy = sd.yBase + Math.cos(timeSec * 1.1 + sd.phase) * 3.5;
+                const fz = Math.sin(ang) * sd.radius + Math.cos(timeSec * 1.3 + sd.phase) * 2.2;
+
+                _q1.setFromEuler(new THREE.Euler(
+                    timeSec * 0.45 + sd.phase,
+                    timeSec * 0.62 + sd.phase * 0.7,
+                    timeSec * 0.33
+                ));
+
+                // 挑選一顆互補 dNTP 導引飛入前導鏈活性位點
+                if (leadGuideSlot === -1 && leadNeedBase && sd.base === leadNeedBase) {
+                    leadGuideSlot = slot;
+                    const tSlot = NUM_BP * 2 + leadDone;
+                    const tx = nucPos[tSlot * 3], ty = nucPos[tSlot * 3 + 1], tz = nucPos[tSlot * 3 + 2];
+                    liveTelemetry.leadDockingPos.set(tx, ty, tz);
+
+                    const pStart = new THREE.Vector3(-28, ty - 7, 14);
+                    const pCtrl = new THREE.Vector3(-22, ty + 4, 8);
+                    const pEnd = new THREE.Vector3(tx, ty, tz);
+                    const s = smoothstep(0, 1, leadFrac);
+                    const inv = 1 - s;
+
+                    nucPos[slot * 3]     = inv * inv * pStart.x + 2 * inv * s * pCtrl.x + s * s * pEnd.x;
+                    nucPos[slot * 3 + 1] = inv * inv * pStart.y + 2 * inv * s * pCtrl.y + s * s * pEnd.y;
+                    nucPos[slot * 3 + 2] = inv * inv * pStart.z + 2 * inv * s * pCtrl.z + s * s * pEnd.z;
+
+                    _q2.set(nucQuat[tSlot * 4], nucQuat[tSlot * 4 + 1], nucQuat[tSlot * 4 + 2], nucQuat[tSlot * 4 + 3]);
+                    _q1.slerp(_q2, s);
+                    nucQuat[slot * 4] = _q1.x; nucQuat[slot * 4 + 1] = _q1.y; nucQuat[slot * 4 + 2] = _q1.z; nucQuat[slot * 4 + 3] = _q1.w;
+                    nucFlash[slot] = 0.55;
+
+                    updateGuideCurve(leadGuideLine, pStart, pCtrl, pEnd, state.showGuides);
+                    continue;
+                }
+
+                // 挑選一顆互補 dNTP 導引飛入滯後鏈岡崎片段活性位點
+                if (lagGuideSlot === -1 && lagNeedBase && sd.base === lagNeedBase) {
+                    lagGuideSlot = slot;
+                    const tSlot = NUM_BP * 3 + activeLagBP;
+                    const tx = nucPos[tSlot * 3], ty = nucPos[tSlot * 3 + 1], tz = nucPos[tSlot * 3 + 2];
+                    liveTelemetry.lagDockingPos.set(tx, ty, tz);
+
+                    const pStart = new THREE.Vector3(28, ty + 7, 14);
+                    const pCtrl = new THREE.Vector3(22, ty - 3, 8);
+                    const pEnd = new THREE.Vector3(tx, ty, tz);
+                    const s = smoothstep(0, 1, activeLagFrac);
+                    const inv = 1 - s;
+
+                    nucPos[slot * 3]     = inv * inv * pStart.x + 2 * inv * s * pCtrl.x + s * s * pEnd.x;
+                    nucPos[slot * 3 + 1] = inv * inv * pStart.y + 2 * inv * s * pCtrl.y + s * s * pEnd.y;
+                    nucPos[slot * 3 + 2] = inv * inv * pStart.z + 2 * inv * s * pCtrl.z + s * s * pEnd.z;
+
+                    _q2.set(nucQuat[tSlot * 4], nucQuat[tSlot * 4 + 1], nucQuat[tSlot * 4 + 2], nucQuat[tSlot * 4 + 3]);
+                    _q1.slerp(_q2, s);
+                    nucQuat[slot * 4] = _q1.x; nucQuat[slot * 4 + 1] = _q1.y; nucQuat[slot * 4 + 2] = _q1.z; nucQuat[slot * 4 + 3] = _q1.w;
+                    nucFlash[slot] = 0.55;
+
+                    updateGuideCurve(lagGuideLine, pStart, pCtrl, pEnd, state.showGuides);
+                    continue;
+                }
+
+                nucPos[slot * 3] = fx; nucPos[slot * 3 + 1] = fy; nucPos[slot * 3 + 2] = fz;
+                nucQuat[slot * 4] = _q1.x; nucQuat[slot * 4 + 1] = _q1.y; nucQuat[slot * 4 + 2] = _q1.z; nucQuat[slot * 4 + 3] = _q1.w;
+                nucFlash[slot] = 0.0;
+            }
+            if (leadGuideSlot === -1) leadGuideLine.visible = false;
+            if (lagGuideSlot === -1) lagGuideLine.visible = false;
+
+            // --- D. 更新酶複合體力場外殼與骨架缺口標記 ---
+            const forkWorldY = THREE.MathUtils.clamp(yStart + forkBP * rise, yStart - 3, yStart + (NUM_BP - 1) * rise + 4);
+            liveTelemetry.forkWorldY = forkWorldY;
+
+            const showEnz = state.showEnzymes && state.enzymeOpacity > 0.02;
+            helicaseGroup.visible = showEnz && forkBP > 0.2 && forkBP < NUM_BP + 1.5;
+            helicaseGroup.position.set(0, forkWorldY, 0);
+            helicaseGroup.rotation.y = timeSec * 1.9;
+
+            leadPolGroup.visible = showEnz && leadDone < NUM_BP && forkBP > 2.2;
+            leadPolGroup.position.set(-armSepX, yStart + leadFloat * rise, 0);
+            leadPolGroup.rotation.y = -timeSec * 0.9;
+
+            lagPolGroup.visible = showEnz && activeLagBP >= 0;
+            if (activeLagBP >= 0) {
+                lagPolGroup.position.set(armSepX, yStart + (activeLagBP - activeLagFrac) * rise, 0);
+                lagPolGroup.rotation.y = timeSec * 1.1;
+            }
+
+            ligaseGroup.visible = showEnz && activeLigaseY !== null;
+            if (activeLigaseY !== null) {
+                ligaseGroup.position.set(armSepX, activeLigaseY, 0);
+                ligaseGroup.rotation.y = timeSec * 3.2;
+            }
+
+            // 更新 3 個岡崎缺口 (Nick) 發光警告環
+            for (let n = 0; n < 3; n++) {
+                const nk = NICKS[n];
+                const bothReady = liveTelemetry.lagSynthFlags[nk.lowerBP] && liveTelemetry.lagSynthFlags[nk.upperBP];
+                const showNick = bothReady && !liveTelemetry.nickSealed[n];
+                nickMarkers[n].visible = showNick;
+                if (showNick) {
+                    nickMarkers[n].position.set(armSepX + 5.5, yStart + (nk.lowerBP + 0.5) * rise, 0);
+                    const s = 1.0 + 0.18 * Math.sin(timeSec * 6.0 + n);
+                    nickMarkers[n].scale.setScalar(s);
+                }
+            }
+
+            // 更新釋放的 PPi 啞鈴粒子飛行
+            for (let p = 0; p < MAX_PPI_COUNT; p++) {
+                const ppi = ppiPool[p];
+                if (ppi.life > 0) {
+                    ppi.life -= dt;
+                    ppi.pos.addScaledVector(ppi.vel, dt);
+                    ppi.vel.multiplyScalar(0.96);
+                    _q1.setFromAxisAngle(new THREE.Vector3(0.6, 0.8, 0.2).normalize(), dt * 4.5);
+                    ppi.rot.premultiply(_q1);
+                }
+            }
+        }
+
+        function updateGuideCurve(lineObj, p0, p1, p2, visible) {
+            lineObj.visible = visible;
+            if (!visible) return;
+            const attr = lineObj.geometry.attributes.position;
+            const segs = 20;
+            for (let i = 0; i <= segs; i++) {
+                const s = i / segs;
+                const inv = 1 - s;
+                attr.setXYZ(
+                    i,
+                    inv * inv * p0.x + 2 * inv * s * p1.x + s * s * p2.x,
+                    inv * inv * p0.y + 2 * inv * s * p1.y + s * s * p2.y,
+                    inv * inv * p0.z + 2 * inv * s * p1.z + s * s * p2.z
+                );
+            }
+            attr.needsUpdate = true;
+            lineObj.computeLineDistances();
+        }
+
+        /**
+         * ============================================================================
+         * 6. 全原子展開 + 零 GC 均勻空間雜湊解析式 AO + 雙 Draw Call Buffer 同步
+         * ============================================================================
+         */
+        let frameCounter = 0;
+
+        function getAtomColor(slot, el, isPPiAtom) {
+            if (isPPiAtom) return [1.0, 0.78, 0.24];
+            if (state.colorScheme === 'cpk') {
+                return ELEMENTS[el].col;
+            }
+            if (state.colorScheme === 'base') {
+                return BASE_COLORS_RGB[nucBaseChar[slot]];
+            }
+            // 預設：半保留複製色彩方案 (清晰區分親代、前導新鏈、滯後岡崎鏈與 RNA 引子)
+            const role = nucStrandRole[slot];
+            const elCol = ELEMENTS[el].col;
+            let tint;
+            if (role === 0 || role === 1) {
+                tint = [0.22, 0.62, 0.96]; // 親代模板：深海天藍
+            } else if (role === 2) {
+                tint = [0.14, 0.88, 0.66]; // 前導新鏈：翡翠青綠
+            } else if (role === 3) {
+                const bp = nucBPIndex[slot];
+                const isPrimer = (bp === 6 || bp === 13 || bp === 20 || bp === 27);
+                tint = isPrimer ? [0.96, 0.32, 0.68] : [0.98, 0.68, 0.18]; // 滯後鏈：琥珀金 (5' 引子為洋紅)
+            } else {
+                tint = [0.68, 0.52, 0.98]; // 游離 dNTP：紫羅蘭
+            }
+            return [
+                tint[0] * 0.72 + elCol[0] * 0.28,
+                tint[1] * 0.72 + elCol[1] * 0.28,
+                tint[2] * 0.72 + elCol[2] * 0.28
+            ];
+        }
+
+        function updateAllAtomAndBondBuffers() {
+            let activeAtoms = 0;
+
+            // 1) 展開 132 個核苷酸槽位的所有重原子
+            for (let slot = 0; slot < TOTAL_NUC_SLOTS; slot++) {
+                const vis = nucVisible[slot];
+                const start = nucAtomStart[slot];
+                const end = start + nucAtomCount[slot];
+
+                if (!vis) {
+                    for (let a = start; a < end; a++) gpuAtomPosRad[a * 4 + 3] = 0.0;
+                    continue;
+                }
+
+                const fx = nucPos[slot * 3], fy = nucPos[slot * 3 + 1], fz = nucPos[slot * 3 + 2];
+                const qx = nucQuat[slot * 4], qy = nucQuat[slot * 4 + 1], qz = nucQuat[slot * 4 + 2], qw = nucQuat[slot * 4 + 3];
+                const flash = nucFlash[slot];
+
+                for (let a = start; a < end; a++) {
+                    const a3 = a * 3;
+                    const a4 = a * 4;
+                    const lx = atomLocalPos[a3], ly = atomLocalPos[a3 + 1], lz = atomLocalPos[a3 + 2];
+
+                    const tx = 2 * (qy * lz - qz * ly);
+                    const ty = 2 * (qz * lx - qx * lz);
+                    const tz = 2 * (qx * ly - qy * lx);
+
+                    gpuAtomPosRad[a4]     = fx + lx + qw * tx + (qy * tz - qz * ty);
+                    gpuAtomPosRad[a4 + 1] = fy + ly + qw * ty + (qz * tx - qx * tz);
+                    gpuAtomPosRad[a4 + 2] = fz + lz + qw * tz + (qx * ty - qy * tx);
+                    gpuAtomPosRad[a4 + 3] = ELEMENTS[atomElement[a]].r;
+
+                    const c = getAtomColor(slot, atomElement[a], atomIsPPi[a]);
+                    gpuAtomColEm[a4]     = c[0];
+                    gpuAtomColEm[a4 + 1] = c[1];
+                    gpuAtomColEm[a4 + 2] = c[2];
+                    gpuAtomColEm[a4 + 3] = atomIsPPi[a] ? 0.72 : flash * 0.95;
+                    activeAtoms++;
+                }
+            }
+
+            // 2) 展開 10 個釋放的焦磷酸 (PPi) 啞鈴
+            for (let p = 0; p < MAX_PPI_COUNT; p++) {
+                const ppi = ppiPool[p];
+                const start = ppi.atomStart;
+                if (ppi.life <= 0) {
+                    for (let k = 0; k < 7; k++) gpuAtomPosRad[(start + k) * 4 + 3] = 0.0;
+                    continue;
+                }
+                const fx = ppi.pos.x, fy = ppi.pos.y, fz = ppi.pos.z;
+                const qx = ppi.rot.x, qy = ppi.rot.y, qz = ppi.rot.z, qw = ppi.rot.w;
+                for (let k = 0; k < 7; k++) {
+                    const a = start + k;
+                    const a3 = a * 3, a4 = a * 4;
+                    const lx = atomLocalPos[a3], ly = atomLocalPos[a3 + 1], lz = atomLocalPos[a3 + 2];
+                    const tx = 2 * (qy * lz - qz * ly);
+                    const ty = 2 * (qz * lx - qx * lz);
+                    const tz = 2 * (qx * ly - qy * lx);
+                    gpuAtomPosRad[a4]     = fx + lx + qw * tx + (qy * tz - qz * ty);
+                    gpuAtomPosRad[a4 + 1] = fy + ly + qw * ty + (qz * tx - qx * tz);
+                    gpuAtomPosRad[a4 + 2] = fz + lz + qw * tz + (qx * ty - qy * tx);
+                    gpuAtomPosRad[a4 + 3] = ELEMENTS[atomElement[a]].r * 0.95;
+                    gpuAtomColEm[a4] = 1.0; gpuAtomColEm[a4 + 1] = 0.80; gpuAtomColEm[a4 + 2] = 0.25;
+                    gpuAtomColEm[a4 + 3] = Math.min(1.0, ppi.life) * 0.95;
+                    activeAtoms++;
+                }
+            }
+            liveTelemetry.activeAtoms = activeAtoms;
+
+            // 3) 零 GC 均勻空間雜湊 + 解析式球體縫隙 AO (隔幀更新，60 FPS 零壓力)
+            frameCounter++;
+            if (frameCounter % 2 === 1) {
+                cellHead.fill(-1);
+                for (let i = 0; i < MAX_ATOMS; i++) {
+                    const i4 = i * 4;
+                    if (gpuAtomPosRad[i4 + 3] <= 0.001) continue;
+                    const ix = Math.floor(gpuAtomPosRad[i4] * INV_CELL_SIZE);
+                    const iy = Math.floor(gpuAtomPosRad[i4 + 1] * INV_CELL_SIZE);
+                    const iz = Math.floor(gpuAtomPosRad[i4 + 2] * INV_CELL_SIZE);
+                    const h = ((ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791)) & HASH_MASK;
+                    atomNext[i] = cellHead[h];
+                    cellHead[h] = i;
+                }
+
+                const cutoffSq = 64.0; // 8.0 Å
+                const invCutoff = 0.125;
+                for (let i = 0; i < MAX_ATOMS; i++) {
+                    const i4 = i * 4;
+                    if (gpuAtomPosRad[i4 + 3] <= 0.001) continue;
+                    const px = gpuAtomPosRad[i4], py = gpuAtomPosRad[i4 + 1], pz = gpuAtomPosRad[i4 + 2];
+                    const cx = Math.floor(px * INV_CELL_SIZE);
+                    const cy = Math.floor(py * INV_CELL_SIZE);
+                    const cz = Math.floor(pz * INV_CELL_SIZE);
+
+                    let occSum = 0.0, dxSum = 0.0, dySum = 0.0, dzSum = 0.0;
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const hx = (cx + dx) * 73856093;
+                        for (let dy = -1; dy <= 1; dy++) {
+                            const hxy = hx ^ ((cy + dy) * 19349663);
+                            for (let dz = -1; dz <= 1; dz++) {
+                                const h = (hxy ^ ((cz + dz) * 83492791)) & HASH_MASK;
+                                let j = cellHead[h];
+                                while (j !== -1) {
+                                    if (j !== i) {
+                                        const j4 = j * 4;
+                                        const vx = gpuAtomPosRad[j4] - px;
+                                        const vy = gpuAtomPosRad[j4 + 1] - py;
+                                        const vz = gpuAtomPosRad[j4 + 2] - pz;
+                                        const d2 = vx * vx + vy * vy + vz * vz;
+                                        if (d2 < cutoffSq && d2 > 0.05) {
+                                            const d = Math.sqrt(d2);
+                                            const invD = 1.0 / d;
+                                            let sinT = gpuAtomPosRad[j4 + 3] * invD;
+                                            if (sinT > 0.96) sinT = 0.96;
+                                            const occ = (1.0 - Math.sqrt(1.0 - sinT * sinT)) * (1.0 - d * invCutoff);
+                                            occSum += occ;
+                                            const w = occ * invD;
+                                            dxSum += vx * w; dySum += vy * w; dzSum += vz * w;
+                                        }
+                                    }
+                                    j = atomNext[j];
+                                }
+                            }
+                        }
+                    }
+                    const bLen = Math.hypot(dxSum, dySum, dzSum);
+                    if (bLen > 1e-4) {
+                        const invB = -1.0 / bLen;
+                        gpuAtomBentAO[i4] = dxSum * invB;
+                        gpuAtomBentAO[i4 + 1] = dySum * invB;
+                        gpuAtomBentAO[i4 + 2] = dzSum * invB;
+                    } else {
+                        gpuAtomBentAO[i4] = 0; gpuAtomBentAO[i4 + 1] = 1; gpuAtomBentAO[i4 + 2] = 0;
+                    }
+                    gpuAtomBentAO[i4 + 3] = Math.max(0.08, Math.exp(-occSum * 0.62));
+                }
+                attrAtomBentAO.needsUpdate = true;
+            }
+
+            // 4) 同步所有共價鍵、骨架鍵、岡崎缺口與氫鍵至 Cylinder Impostor Buffer
+            let hBroken = 0, hFormed = 0;
+            const forkBP = liveTelemetry.forkBP;
+
+            for (let b = 0; b < MAX_BONDS; b++) {
+                const aA = bondAtomA[b], aB = bondAtomB[b];
+                const rA = gpuAtomPosRad[aA * 4 + 3], rB = gpuAtomPosRad[aB * 4 + 3];
+                const b3 = b * 3, b4 = b * 4;
+                const kind = bondKind[b];
+
+                let alive = (rA > 0.001 && rB > 0.001) ? 1.0 : 0.0;
+                let shaderType = 0.0;
+                let rad = 0.165;
+                let strain = 0.0;
+
+                if (alive > 0.5) {
+                    if (kind === 1) {
+                        // 滯後鏈岡崎缺口：若在 (6-7, 13-14, 20-21) 且連接酶尚未封合，隱藏該骨架鍵
+                        const s = bondExtraIdx[b];
+                        const bp = bondParentBP[b];
+                        if (s === 3) {
+                            if (bp === 6 && !liveTelemetry.nickSealed[0]) alive = 0.0;
+                            else if (bp === 13 && !liveTelemetry.nickSealed[1]) alive = 0.0;
+                            else if (bp === 20 && !liveTelemetry.nickSealed[2]) alive = 0.0;
+                        }
+                    } else if (kind === 2) {
+                        // 親代氫鍵：隨解旋叉接近拉伸變色並於 u >= 0.42 繃斷
+                        shaderType = 1.0;
+                        rad = 0.115;
+                        const bp = bondParentBP[b];
+                        const u = smoothstep(0, 1, (forkBP - bp) / 3.2);
+                        if (u >= 0.42) {
+                            alive = 0.0;
+                            hBroken++;
+                        } else {
+                            strain = u / 0.42;
+                        }
+                    } else if (kind === 3 || kind === 4) {
+                        // 新合成前導鏈 / 滯後鏈氫鍵
+                        shaderType = 1.0;
+                        rad = 0.115;
+                        hFormed++;
+                    } else if (kind === 5) {
+                        shaderType = 2.0;
+                        rad = 0.15;
+                    }
+                }
+
+                gpuBondRadType[b4] = rad;
+                gpuBondRadType[b4 + 1] = shaderType;
+                gpuBondRadType[b4 + 2] = strain;
+                gpuBondRadType[b4 + 3] = alive;
+
+                if (alive > 0.5) {
+                    gpuBondPosA[b3]     = gpuAtomPosRad[aA * 4];
+                    gpuBondPosA[b3 + 1] = gpuAtomPosRad[aA * 4 + 1];
+                    gpuBondPosA[b3 + 2] = gpuAtomPosRad[aA * 4 + 2];
+
+                    gpuBondPosB[b3]     = gpuAtomPosRad[aB * 4];
+                    gpuBondPosB[b3 + 1] = gpuAtomPosRad[aB * 4 + 1];
+                    gpuBondPosB[b3 + 2] = gpuAtomPosRad[aB * 4 + 2];
+
+                    if (shaderType === 1.0) {
+                        const isNew = (kind === 3 || kind === 4);
+                        gpuBondColA[b3] = isNew ? 0.16 : 0.18;
+                        gpuBondColA[b3 + 1] = isNew ? 0.96 : 0.85;
+                        gpuBondColA[b3 + 2] = isNew ? 0.72 : 1.0;
+                    } else if (shaderType === 2.0) {
+                        gpuBondColA[b3] = 1.0; gpuBondColA[b3 + 1] = 0.78; gpuBondColA[b3 + 2] = 0.24;
+                    } else {
+                        gpuBondColA[b3]     = gpuAtomColEm[aA * 4];
+                        gpuBondColA[b3 + 1] = gpuAtomColEm[aA * 4 + 1];
+                        gpuBondColA[b3 + 2] = gpuAtomColEm[aA * 4 + 2];
+                        gpuBondColB[b3]     = gpuAtomColEm[aB * 4];
+                        gpuBondColB[b3 + 1] = gpuAtomColEm[aB * 4 + 1];
+                        gpuBondColB[b3 + 2] = gpuAtomColEm[aB * 4 + 2];
+                    }
+                }
+            }
+            liveTelemetry.hBroken = hBroken;
+            liveTelemetry.hFormed = hFormed;
+
+            attrAtomPosRad.needsUpdate = true;
+            attrAtomColEm.needsUpdate = true;
+            attrBondPosA.needsUpdate = true;
+            attrBondPosB.needsUpdate = true;
+            attrBondRadType.needsUpdate = true;
+            attrBondColA.needsUpdate = true;
+            attrBondColB.needsUpdate = true;
+        }
+
+        /**
+         * ============================================================================
+         * 7. 場景、2-Draw-Call Impostor、酶複合體與微距後處理建構
+         * ============================================================================
+         */
+        function createEnzymeFresnelMaterial(hexColor, opacity = 0.45) {
+            return new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                uniforms: {
+                    uColor: { value: new THREE.Color(hexColor) },
+                    uOpacity: { value: opacity }
+                },
+                vertexShader: `
+                    varying vec3 vNormalV;
+                    varying vec3 vViewDir;
+                    void main() {
+                        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                        vNormalV = normalize(normalMatrix * normal);
+                        vViewDir = normalize(-mv.xyz);
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    uniform vec3 uColor;
+                    uniform float uOpacity;
+                    varying vec3 vNormalV;
+                    varying vec3 vViewDir;
+                    void main() {
+                        float fresnel = pow(1.0 - abs(dot(vNormalV, vViewDir)), 2.2);
+                        float alpha = (0.14 + 0.86 * fresnel) * uOpacity;
+                        gl_FragColor = vec4(uColor * (0.75 + 0.9 * fresnel), alpha);
+                    }
+                `
+            });
+        }
+
+        const enzymeMats = [];
+
+        function initThreeScene() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.2, 360);
+            camera.position.set(0, 4, 88);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+            container.appendChild(renderer.domElement);
+
+            // 高門檻選擇性微距輝光 (僅讓發光氫鍵、酶能量核心與催化閃光綻放)
+            composer = new EffectComposer(renderer);
+            composer.addPass(new RenderPass(scene, camera));
+            bloomPass = new UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                0.45, // strength
+                0.40, // radius
+                0.88  // threshold
+            );
+            composer.addPass(bloomPass);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.minDistance = 8;
+            controls.maxDistance = 175;
+
+            // --- Draw Call #1: Raycasted Sphere Impostor ---
+            const unitBox = new THREE.BoxGeometry(2, 2, 2);
+            const sphereGeo = new THREE.InstancedBufferGeometry();
+            sphereGeo.index = unitBox.index;
+            sphereGeo.attributes.position = unitBox.attributes.position;
+            sphereGeo.instanceCount = MAX_ATOMS;
+
+            attrAtomPosRad = new THREE.InstancedBufferAttribute(gpuAtomPosRad, 4).setUsage(THREE.DynamicDrawUsage);
+            attrAtomColEm = new THREE.InstancedBufferAttribute(gpuAtomColEm, 4).setUsage(THREE.DynamicDrawUsage);
+            attrAtomBentAO = new THREE.InstancedBufferAttribute(gpuAtomBentAO, 4).setUsage(THREE.DynamicDrawUsage);
+
+            sphereGeo.setAttribute('aSpherePosRad', attrAtomPosRad);
+            sphereGeo.setAttribute('aColorEmissive', attrAtomColEm);
+            sphereGeo.setAttribute('aBentAO', attrAtomBentAO);
+
+            sphereMat = new THREE.RawShaderMaterial({
+                glslVersion: THREE.GLSL3,
+                vertexShader: SPHERE_VERT,
+                fragmentShader: SPHERE_FRAG,
+                side: THREE.BackSide,
+                depthTest: true,
+                depthWrite: true,
+                uniforms: {
+                    uViewMatrix: { value: new THREE.Matrix4() },
+                    uProjectionMatrix: { value: new THREE.Matrix4() },
+                    uAtomScale: { value: 0.38 },
+                    uAOStrength: { value: state.aoStrength },
+                    uStyleMode: { value: 0 }
+                }
+            });
+            sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
+            sphereMesh.frustumCulled = false;
+            scene.add(sphereMesh);
+
+            // --- Draw Call #2: Raycasted Cylinder Impostor ---
+            const cylGeo = new THREE.InstancedBufferGeometry();
+            cylGeo.index = unitBox.index;
+            cylGeo.attributes.position = unitBox.attributes.position;
+            cylGeo.instanceCount = MAX_BONDS;
+
+            attrBondPosA = new THREE.InstancedBufferAttribute(gpuBondPosA, 3).setUsage(THREE.DynamicDrawUsage);
+            attrBondPosB = new THREE.InstancedBufferAttribute(gpuBondPosB, 3).setUsage(THREE.DynamicDrawUsage);
+            attrBondRadType = new THREE.InstancedBufferAttribute(gpuBondRadType, 4).setUsage(THREE.DynamicDrawUsage);
+            attrBondColA = new THREE.InstancedBufferAttribute(gpuBondColA, 3).setUsage(THREE.DynamicDrawUsage);
+            attrBondColB = new THREE.InstancedBufferAttribute(gpuBondColB, 3).setUsage(THREE.DynamicDrawUsage);
+
+            cylGeo.setAttribute('aPosA', attrBondPosA);
+            cylGeo.setAttribute('aPosB', attrBondPosB);
+            cylGeo.setAttribute('aRadType', attrBondRadType);
+            cylGeo.setAttribute('aColorA', attrBondColA);
+            cylGeo.setAttribute('aColorB', attrBondColB);
+
+            cylMat = new THREE.RawShaderMaterial({
+                glslVersion: THREE.GLSL3,
+                vertexShader: CYL_VERT,
+                fragmentShader: CYL_FRAG,
+                side: THREE.BackSide,
+                depthTest: true,
+                depthWrite: true,
+                uniforms: {
+                    uViewMatrix: { value: new THREE.Matrix4() },
+                    uProjectionMatrix: { value: new THREE.Matrix4() },
+                    uBondScale: { value: 1.0 },
+                    uHBondScale: { value: 1.0 },
+                    uTime: { value: 0 },
+                    uStyleMode: { value: 0 }
+                }
+            });
+            cylMesh = new THREE.Mesh(cylGeo, cylMat);
+            cylMesh.frustumCulled = false;
+            scene.add(cylMesh);
+
+            // --- 酶複合體半透明 Fresnel 力場外殼 ---
+            // 1) 解旋酶六聚體環 (Helicase Hexamer Ring)
+            helicaseGroup = new THREE.Group();
+            const helMat = createEnzymeFresnelMaterial(0x22d3ee, state.enzymeOpacity);
+            const helMat2 = createEnzymeFresnelMaterial(0x818cf8, state.enzymeOpacity * 0.85);
+            enzymeMats.push(helMat, helMat2);
+            const subGeo = new THREE.SphereGeometry(4.2, 20, 20);
+            for (let k = 0; k < 6; k++) {
+                const ang = (k / 6) * Math.PI * 2;
+                const m = new THREE.Mesh(subGeo, k % 2 === 0 ? helMat : helMat2);
+                m.position.set(Math.cos(ang) * 11.2, 0, Math.sin(ang) * 11.2);
+                m.scale.set(1.0, 0.72, 1.0);
+                helicaseGroup.add(m);
+            }
+            const helCoreRing = new THREE.Mesh(new THREE.TorusGeometry(11.2, 0.32, 12, 48), helMat);
+            helCoreRing.rotation.x = Math.PI / 2;
+            helicaseGroup.add(helCoreRing);
+            scene.add(helicaseGroup);
+
+            // 2) 前導鏈 DNA 聚合酶 III (Leading Pol III)
+            leadPolGroup = new THREE.Group();
+            const leadMat = createEnzymeFresnelMaterial(0x10b981, state.enzymeOpacity);
+            enzymeMats.push(leadMat);
+            const polShell = new THREE.Mesh(new THREE.TorusGeometry(11.4, 2.2, 16, 42), leadMat);
+            polShell.rotation.x = Math.PI / 2;
+            leadPolGroup.add(polShell);
+            scene.add(leadPolGroup);
+
+            // 3) 滯後鏈 DNA 聚合酶 III (Lagging Pol III)
+            lagPolGroup = new THREE.Group();
+            const lagMat = createEnzymeFresnelMaterial(0xf59e0b, state.enzymeOpacity);
+            enzymeMats.push(lagMat);
+            const lagShell = new THREE.Mesh(new THREE.TorusGeometry(11.4, 2.2, 16, 42), lagMat);
+            lagShell.rotation.x = Math.PI / 2;
+            lagPolGroup.add(lagShell);
+            scene.add(lagPolGroup);
+
+            // 4) DNA 連接酶封合環 (DNA Ligase)
+            ligaseGroup = new THREE.Group();
+            const ligMat = createEnzymeFresnelMaterial(0xfacc15, state.enzymeOpacity * 1.25);
+            enzymeMats.push(ligMat);
+            const ligRing = new THREE.Mesh(new THREE.TorusGeometry(11.8, 1.1, 14, 42), ligMat);
+            ligRing.rotation.x = Math.PI / 2;
+            ligaseGroup.add(ligRing);
+            scene.add(ligaseGroup);
+
+            // --- dNTP 靜電導引軌跡線 ---
+            const makeGuide = (hex) => {
+                const pts = [];
+                for (let i = 0; i <= 20; i++) pts.push(new THREE.Vector3());
+                const geo = new THREE.BufferGeometry().setFromPoints(pts);
+                const mat = new THREE.LineDashedMaterial({
+                    color: hex, dashSize: 1.2, gapSize: 0.7, transparent: true, opacity: 0.85
+                });
+                const line = new THREE.Line(geo, mat);
+                line.frustumCulled = false;
+                scene.add(line);
+                return line;
+            };
+            leadGuideLine = makeGuide(0x2dd4bf);
+            lagGuideLine = makeGuide(0xfbbf24);
+
+            // --- 3 個岡崎缺口 (Nick) 警告環 ---
+            const nickGeo = new THREE.TorusGeometry(2.4, 0.25, 10, 24);
+            const nickMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.85 });
+            for (let n = 0; n < 3; n++) {
+                const m = new THREE.Mesh(nickGeo, nickMat);
+                m.visible = false;
+                scene.add(m);
+                nickMarkers.push(m);
+            }
+
+            // --- 選取光環 (Click-to-Inspect) ---
+            selectionHalo = new THREE.Mesh(
+                new THREE.SphereGeometry(4.2, 18, 18),
+                new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.55 })
+            );
+            selectionHalo.visible = false;
+            scene.add(selectionHalo);
+
+            // --- 催化火花粒子系統 ---
+            const spGeo = new THREE.BufferGeometry();
+            spGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3).setUsage(THREE.DynamicDrawUsage));
+            spGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3).setUsage(THREE.DynamicDrawUsage));
+            sparkPoints = new THREE.Points(spGeo, new THREE.PointsMaterial({
+                size: 0.85, vertexColors: true, transparent: true, opacity: 0.92,
+                blending: THREE.AdditiveBlending, depthWrite: false
+            }));
+            sparkPoints.frustumCulled = false;
+            scene.add(sparkPoints);
+
+            // --- 水溶液深海微距散景粒子 (Bokeh Dust) ---
+            const dustN = 260;
+            const dustPos = new Float32Array(dustN * 3);
+            for (let i = 0; i < dustN; i++) {
+                dustPos[i * 3]     = (Math.random() - 0.5) * 180;
+                dustPos[i * 3 + 1] = (Math.random() - 0.5) * 160;
+                dustPos[i * 3 + 2] = (Math.random() - 0.5) * 160;
+            }
+            const dustGeo = new THREE.BufferGeometry();
+            dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+            scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({
+                color: 0x38bdf8, size: 0.65, transparent: true, opacity: 0.22,
+                blending: THREE.AdditiveBlending, depthWrite: false
+            })));
+        }
+
+        function updateSparks(dt) {
+            for (let i = 0; i < MAX_SPARKS; i++) {
+                if (sparkLife[i] > 0) {
+                    sparkLife[i] -= dt;
+                    const i3 = i * 3;
+                    sparkPos[i3]     += sparkVel[i3] * dt;
+                    sparkPos[i3 + 1] += sparkVel[i3 + 1] * dt;
+                    sparkPos[i3 + 2] += sparkVel[i3 + 2] * dt;
+                    sparkVel[i3] *= 0.93; sparkVel[i3 + 1] *= 0.93; sparkVel[i3 + 2] *= 0.93;
+                    if (sparkLife[i] <= 0) sparkPos[i3] = 9999;
+                } else {
+                    sparkPos[i * 3] = 9999;
+                }
+            }
+            sparkPoints.geometry.attributes.position.needsUpdate = true;
+            sparkPoints.geometry.attributes.color.needsUpdate = true;
+        }
+
+        /**
+         * ============================================================================
+         * 8. 即時 HUD 遙測與 28-bp 雙鏈序列 Canvas 繪製
+         * ============================================================================
+         */
+        function drawSequenceMap() {
+            const canvas = document.getElementById('seq-canvas');
+            const ctx = canvas.getContext('2d');
+            const w = canvas.width, h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+
+            const colW = (w - 12) / NUM_BP;
+            const x0 = 6;
+
+            for (let i = 0; i < NUM_BP; i++) {
+                const x = x0 + i * colW;
+                const unwound = i < liveTelemetry.unwoundCount;
+                const leadOk = i < liveTelemetry.leadCount;
+                const lagOk = liveTelemetry.lagSynthFlags[i] === 1;
+
+                // 第 1 列：前導新鏈 (上方)
+                ctx.fillStyle = leadOk ? '#10b981' : 'rgba(30,41,59,0.5)';
+                ctx.fillRect(x + 1, 10, colW - 2, 10);
+
+                // 第 2 列：親代模板 A
+                ctx.fillStyle = unwound ? '#38bdf8' : '#0284c7';
+                ctx.fillRect(x + 1, 23, colW - 2, 10);
+
+                // 第 3 列：親代模板 B
+                ctx.fillStyle = unwound ? '#60a5fa' : '#2563eb';
+                ctx.fillRect(x + 1, 38, colW - 2, 10);
+
+                // 第 4 列：滯後岡崎新鏈 (下方)
+                const isPrimer = (i === 6 || i === 13 || i === 20 || i === 27);
+                ctx.fillStyle = lagOk ? (isPrimer ? '#ec4899' : '#f59e0b') : 'rgba(30,41,59,0.5)';
+                ctx.fillRect(x + 1, 51, colW - 2, 10);
+            }
+
+            // 標示未封合的岡崎缺口 (紅線)
+            for (let n = 0; n < 3; n++) {
+                const nk = NICKS[n];
+                if (liveTelemetry.lagSynthFlags[nk.lowerBP] && liveTelemetry.lagSynthFlags[nk.upperBP] && !liveTelemetry.nickSealed[n]) {
+                    const nx = x0 + (nk.lowerBP + 1) * colW;
+                    ctx.fillStyle = '#fb7185';
+                    ctx.fillRect(nx - 1, 49, 2, 14);
+                }
+            }
+
+            // 解旋叉游標線
+            const forkX = x0 + THREE.MathUtils.clamp(liveTelemetry.forkBP, 0, NUM_BP) * colW;
+            ctx.strokeStyle = '#2dd4bf';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(forkX, 4);
+            ctx.lineTo(forkX, h - 4);
+            ctx.stroke();
+        }
+
+        function updateHUD(fps) {
+            document.getElementById('hud-fps').textContent = `${Math.min(fps, 144)} FPS`;
+            document.getElementById('hud-atoms').textContent = liveTelemetry.activeAtoms.toLocaleString();
+            document.getElementById('hud-unwound').textContent = `${liveTelemetry.unwoundCount} / ${NUM_BP} bp`;
+            document.getElementById('bar-unwound').style.width = `${(liveTelemetry.unwoundCount / NUM_BP) * 100}%`;
+            document.getElementById('hud-leading').textContent = `${liveTelemetry.leadCount} / ${NUM_BP} nt`;
+            document.getElementById('bar-leading').style.width = `${(liveTelemetry.leadCount / NUM_BP) * 100}%`;
+            document.getElementById('hud-hbroken').textContent = liveTelemetry.hBroken;
+            document.getElementById('hud-hformed').textContent = liveTelemetry.hFormed;
+
+            // 更新 4 個岡崎片段狀態膠囊
+            for (let f = 0; f < 4; f++) {
+                const st = liveTelemetry.fragStates[f];
+                const el = document.getElementById(`ok-${f}`);
+                const span = el.querySelector('.status');
+                span.textContent = st;
+                if (st === '合成中') {
+                    span.className = 'status font-mono-sci text-amber-300 font-bold';
+                    el.className = 'rounded-lg px-2 py-1.5 bg-amber-500/15 border border-amber-400/50 flex items-center justify-between text-[10px]';
+                } else if (st === '缺口待封') {
+                    span.className = 'status font-mono-sci text-rose-300 font-semibold';
+                    el.className = 'rounded-lg px-2 py-1.5 bg-rose-500/15 border border-rose-400/45 flex items-center justify-between text-[10px]';
+                } else if (st === '已接合') {
+                    span.className = 'status font-mono-sci text-emerald-300 font-semibold';
+                    el.className = 'rounded-lg px-2 py-1.5 bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-between text-[10px]';
+                } else {
+                    span.className = 'status font-mono-sci text-slate-400';
+                    el.className = 'rounded-lg px-2 py-1.5 bg-slate-900/70 border border-slate-700/50 flex items-center justify-between text-[10px]';
+                }
+            }
+
+            // 更新頂部生物階段徽章
+            const badge = document.getElementById('phase-badge');
+            if (state.progress < 0.02) {
+                badge.textContent = '待命：親代雙螺旋';
+            } else if (state.progress >= 0.995) {
+                badge.textContent = '半保留複製完成 (2 組子代 DNA)';
+            } else if (ligaseGroup && ligaseGroup.visible) {
+                badge.textContent = '連接酶封合骨架缺口';
+            } else if (liveTelemetry.fragStates.includes('合成中')) {
+                badge.textContent = '解旋與雙向同步合成（岡崎片段延伸）';
+            } else {
+                badge.textContent = '解旋叉推進與前導鏈延伸';
+            }
+
+            // 更新點選檢視器即時座標
+            if (state.selectedNuc !== null) {
+                const slot = state.selectedNuc.slot;
+                if (nucVisible[slot]) {
+                    selectionHalo.visible = true;
+                    selectionHalo.position.set(nucPos[slot * 3], nucPos[slot * 3 + 1], nucPos[slot * 3 + 2]);
+                    document.getElementById('insp-pos').textContent =
+                        `[${nucPos[slot * 3].toFixed(2)}, ${nucPos[slot * 3 + 1].toFixed(2)}, ${nucPos[slot * 3 + 2].toFixed(2)}]`;
+                } else {
+                    selectionHalo.visible = false;
+                }
+            }
+
+            drawSequenceMap();
+        }
+
+        /**
+         * ============================================================================
+         * 9. 互動控制、鏡頭預設與點擊檢視綁定
+         * ============================================================================
+         */
+        function applyCameraPreset(preset) {
+            camAnimActive = true;
+            if (preset === 'overview') {
+                camTargetPos.set(0, 4, 88);
+                camTargetLook.set(0, 0, 0);
+            } else if (preset === 'fork') {
+                camTargetPos.set(0, liveTelemetry.forkWorldY - 4, 34);
+                camTargetLook.set(0, liveTelemetry.forkWorldY, 0);
+            } else if (preset === 'leading') {
+                const y = liveTelemetry.leadDockingPos.y || liveTelemetry.forkWorldY - 8;
+                camTargetPos.set(-28, y + 2, 26);
+                camTargetLook.set(-13.5, y, 0);
+            } else if (preset === 'lagging') {
+                const y = liveTelemetry.lagDockingPos.y || liveTelemetry.forkWorldY - 12;
+                camTargetPos.set(28, y + 2, 26);
+                camTargetLook.set(13.5, y, 0);
+            }
+        }
+
+        function bindEvents() {
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                composer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // 面板收合
+            document.getElementById('btn-toggle-left').addEventListener('click', () => {
+                document.getElementById('left-panel').classList.toggle('panel-collapsed-left');
+            });
+            document.getElementById('btn-toggle-right').addEventListener('click', () => {
+                document.getElementById('right-panel').classList.toggle('panel-collapsed-right');
+            });
+
+            // 鏡頭預設
+            document.querySelectorAll('.cam-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.cam-btn').forEach(b => {
+                        b.className = 'cam-btn px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-300 hover:bg-slate-800/70 border border-transparent transition';
+                    });
+                    btn.className = 'cam-btn active px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/50 transition';
+                    applyCameraPreset(btn.dataset.cam);
+                });
+            });
+
+            // 播放、暫停、重置與倍速
+            const playBtn = document.getElementById('btn-play');
+            const syncPlayBtn = () => {
+                playBtn.innerHTML = state.playing ? '<span>⏸ 暫停</span>' : '<span>▶ 播放</span>';
+            };
+            playBtn.addEventListener('click', () => {
+                if (state.progress >= 0.999) state.progress = 0;
+                state.playing = !state.playing;
+                syncPlayBtn();
+            });
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.progress = 0;
+                state.playing = true;
+                prevHBondBroken.fill(0);
+                prevLeadCount = 0;
+                prevLagCounts.fill(0);
+                prevNickSealed.fill(0);
+                syncPlayBtn();
+            });
+            document.querySelectorAll('.speed-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.speed = parseFloat(btn.dataset.speed);
+                    document.querySelectorAll('.speed-btn').forEach(b => {
+                        b.className = 'speed-btn px-2 py-1 rounded-lg text-[10.5px] font-mono-sci text-slate-400 hover:text-white transition';
+                    });
+                    btn.className = 'speed-btn active px-2 py-1 rounded-lg text-[10.5px] font-mono-sci bg-sky-500/25 text-sky-200 transition';
+                });
+            });
+
+            // 時間軸拖曳
+            const scrubber = document.getElementById('scrubber');
+            scrubber.addEventListener('input', (e) => {
+                state.playing = false;
+                state.progress = parseFloat(e.target.value) / 100;
+                document.getElementById('scrubber-pct').textContent = `${(state.progress * 100).toFixed(1)}%`;
+                syncPlayBtn();
+            });
+
+            // 底部快捷開關膠囊
+            const bindPill = (id, key, activeClasses) => {
+                const el = document.getElementById(id);
+                el.addEventListener('click', () => {
+                    state[key] = !state[key];
+                    el.className = state[key]
+                        ? `pill-btn active px-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition ${activeClasses}`
+                        : 'pill-btn px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-slate-800/70 text-slate-400 border border-slate-700 transition';
+                });
+            };
+            bindPill('pill-enzymes', 'showEnzymes', 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50');
+            bindPill('pill-guides', 'showGuides', 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50');
+            bindPill('pill-bloom', 'useBloom', 'bg-violet-500/20 text-violet-200 border-violet-400/50');
+
+            // 著色方案
+            document.querySelectorAll('.color-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.colorScheme = btn.dataset.color;
+                    document.querySelectorAll('.color-btn').forEach(b => {
+                        b.className = b === btn
+                            ? 'color-btn active text-left px-3 py-1.5 rounded-xl bg-teal-500/20 border-teal-400/60 text-teal-200 border text-[11px] font-semibold transition'
+                            : 'color-btn text-left px-3 py-1.5 rounded-xl bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[11px] font-medium transition';
+                    });
+                });
+            });
+
+            // 視覺風格
+            document.querySelectorAll('.style-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const isGoodsell = btn.dataset.style === 'goodsell';
+                    state.styleMode = isGoodsell ? 1 : 0;
+                    sphereMat.uniforms.uStyleMode.value = state.styleMode;
+                    cylMat.uniforms.uStyleMode.value = state.styleMode;
+                    document.body.classList.toggle('goodsell-bg', isGoodsell);
+                    document.querySelectorAll('.style-btn').forEach(b => {
+                        b.className = b === btn
+                            ? 'style-btn active bg-sky-500/25 border-sky-400/60 text-sky-200 border text-[11px] font-semibold py-1.5 rounded-xl transition'
+                            : 'style-btn bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[11px] font-semibold py-1.5 rounded-xl transition';
+                    });
+                });
+            });
+
+            // 分子表示法
+            document.querySelectorAll('.rep-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.repMode = btn.dataset.rep;
+                    if (state.repMode === 'ballstick') {
+                        sphereMat.uniforms.uAtomScale.value = 0.38;
+                        cylMat.uniforms.uBondScale.value = 1.0;
+                    } else if (state.repMode === 'vdw') {
+                        sphereMat.uniforms.uAtomScale.value = 0.94;
+                        cylMat.uniforms.uBondScale.value = 0.0;
+                    } else {
+                        sphereMat.uniforms.uAtomScale.value = 0.14;
+                        cylMat.uniforms.uBondScale.value = 1.35;
+                    }
+                    document.querySelectorAll('.rep-btn').forEach(b => {
+                        b.className = b === btn
+                            ? 'rep-btn active bg-cyan-500/20 border-cyan-400/60 text-cyan-200 border text-[10.5px] font-medium py-1.5 rounded-lg transition'
+                            : 'rep-btn bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-700/60 border text-[10.5px] font-medium py-1.5 rounded-lg transition';
+                    });
+                });
+            });
+
+            // 右側滑桿
+            document.getElementById('slider-ao').addEventListener('input', e => {
+                state.aoStrength = parseFloat(e.target.value);
+                sphereMat.uniforms.uAOStrength.value = state.aoStrength;
+                document.getElementById('val-ao').textContent = state.aoStrength.toFixed(2);
+            });
+            document.getElementById('slider-enzyme-op').addEventListener('input', e => {
+                state.enzymeOpacity = parseFloat(e.target.value);
+                enzymeMats.forEach(m => m.uniforms.uOpacity.value = state.enzymeOpacity);
+                document.getElementById('val-enzyme-op').textContent = `${Math.round(state.enzymeOpacity * 100)}%`;
+            });
+            document.getElementById('slider-thermal').addEventListener('input', e => {
+                state.thermalAmp = parseFloat(e.target.value);
+                document.getElementById('val-thermal').textContent = `${state.thermalAmp.toFixed(1)}×`;
+            });
+            document.getElementById('slider-dntp').addEventListener('input', e => {
+                state.dntpConc = parseInt(e.target.value, 10);
+                document.getElementById('val-dntp').textContent = `${state.dntpConc} 分子`;
+            });
+
+            // 關閉點擊檢視器
+            document.getElementById('btn-close-insp').addEventListener('click', () => {
+                state.selectedNuc = null;
+                selectionHalo.visible = false;
+                document.getElementById('inspector-card').classList.add('hidden');
+            });
+
+            // 畫布點擊 Raycast 檢視單一原子/核苷酸 (不干擾 OrbitControls 拖曳)
+            let downXY = { x: 0, y: 0 };
+            renderer.domElement.addEventListener('pointerdown', (e) => {
+                downXY = { x: e.clientX, y: e.clientY };
+                camAnimActive = false;
+            });
+            renderer.domElement.addEventListener('pointerup', (e) => {
+                if (Math.hypot(e.clientX - downXY.x, e.clientY - downXY.y) > 5) return;
+                const rect = renderer.domElement.getBoundingClientRect();
+                _ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                _ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                _raycaster.setFromCamera(_ndc, camera);
+                const ray = _raycaster.ray;
+
+                let bestAtom = -1, bestCamDist = Infinity;
+                const scale = sphereMat.uniforms.uAtomScale.value;
+
+                for (let a = 0; a < MAX_ATOMS; a++) {
+                    const r = gpuAtomPosRad[a * 4 + 3] * Math.max(scale, 0.45);
+                    if (r <= 0.01) continue;
+                    _v1.set(gpuAtomPosRad[a * 4], gpuAtomPosRad[a * 4 + 1], gpuAtomPosRad[a * 4 + 2]);
+                    if (ray.distanceToPoint(_v1) <= r * 1.4) {
+                        const cd = ray.origin.distanceTo(_v1);
+                        if (cd < bestCamDist) { bestCamDist = cd; bestAtom = a; }
+                    }
+                }
+
+                if (bestAtom >= 0 && atomNucIdx[bestAtom] >= 0) {
+                    const slot = atomNucIdx[bestAtom];
+                    const role = nucStrandRole[slot];
+                    const bp = nucBPIndex[slot];
+                    const ch = nucBaseChar[slot];
+                    const roleNames = [
+                        `親代模板 A (3'→5', bp #${bp + 1})`,
+                        `親代模板 B (5'→3', bp #${bp + 1})`,
+                        `前導新鏈 (5'→3' 連續, bp #${bp + 1})`,
+                        `滯後鏈 岡崎片段 #${Math.floor(bp / 7) + 1} (bp #${bp + 1})`,
+                        `游離 d${ch}TP (含焦磷酸尾端)`
+                    ];
+                    const hCnt = (ch === 'G' || ch === 'C') ? 3 : 2;
+                    let hText = `已配對 (${hCnt} 根氫鍵)`;
+                    if (role === 4) hText = '游離態 (待互補配對)';
+                    else if ((role === 0 || role === 1) && bp < liveTelemetry.unwoundCount) {
+                        const pairedNew = (role === 0) ? (bp < liveTelemetry.leadCount) : (liveTelemetry.lagSynthFlags[bp] === 1);
+                        hText = pairedNew ? `與子鏈新配對 (${hCnt} 根氫鍵)` : '已解旋 (單鏈暴露模板)';
+                    }
+
+                    state.selectedNuc = { slot };
+                    document.getElementById('insp-title').textContent = `核苷酸 ${ch} (${role === 4 ? '游離' : '#' + (bp + 1)})`;
+                    document.getElementById('insp-role').textContent = roleNames[role];
+                    document.getElementById('insp-atom').textContent = `${atomNameArr[bestAtom]} (${atomElement[bestAtom]}) · ${BASE_ZH[ch]}`;
+                    document.getElementById('insp-hbond').textContent = hText;
+                    document.getElementById('inspector-card').classList.remove('hidden');
+                    document.getElementById('left-panel').classList.remove('panel-collapsed-left');
+                }
+            });
+        }
+
+        /**
+         * ============================================================================
+         * 10. 主動畫迴圈 (60 FPS Locked)
+         * ============================================================================
+         */
+        let lastTime = performance.now();
+        let fpsFrames = 0, fpsAccum = 0, lastHudTime = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const now = performance.now();
+            const dt = Math.min((now - lastTime) * 0.001, 0.05);
+            lastTime = now;
+
+            if (state.playing) {
+                state.progress += dt * 0.036 * state.speed;
+                if (state.progress >= 1.0) {
+                    state.progress = 1.0;
+                    state.playing = false;
+                    document.getElementById('btn-play').innerHTML = '<span>▶ 重新播放</span>';
+                }
+                document.getElementById('scrubber').value = (state.progress * 100).toFixed(2);
+                document.getElementById('scrubber-pct').textContent = `${(state.progress * 100).toFixed(1)}%`;
+            }
+
+            // 鏡頭預設平滑過渡
+            if (camAnimActive) {
+                camera.position.lerp(camTargetPos, 0.07);
+                controls.target.lerp(camTargetLook, 0.07);
+                if (camera.position.distanceTo(camTargetPos) < 0.35) camAnimActive = false;
+            }
+
+            evaluateReplicationChoreography(now * 0.001, dt);
+            updateAllAtomAndBondBuffers();
+            updateSparks(dt);
+
+            controls.update();
+            camera.updateMatrixWorld();
+
+            sphereMat.uniforms.uViewMatrix.value.copy(camera.matrixWorldInverse);
+            sphereMat.uniforms.uProjectionMatrix.value.copy(camera.projectionMatrix);
+            cylMat.uniforms.uViewMatrix.value.copy(camera.matrixWorldInverse);
+            cylMat.uniforms.uProjectionMatrix.value.copy(camera.projectionMatrix);
+            cylMat.uniforms.uTime.value = now * 0.001;
+
+            if (state.useBloom) {
+                composer.render();
+            } else {
+                renderer.render(scene, camera);
+            }
+
+            fpsFrames++;
+            fpsAccum += dt;
+            if (now - lastHudTime > 120) {
+                lastHudTime = now;
+                const fps = Math.round(fpsFrames / Math.max(fpsAccum, 0.001));
+                fpsFrames = 0; fpsAccum = 0;
+                updateHUD(fps);
+            }
+        }
+
+        window.addEventListener('load', () => {
+            initMolecularBuffers();
+            initThreeScene();
+            bindEvents();
+            if (window.innerWidth < 900) {
+                document.getElementById('left-panel').classList.add('panel-collapsed-left');
+                document.getElementById('right-panel').classList.add('panel-collapsed-right');
+            }
+            animate();
+        });
+    </script>
+</body>
+</html>
